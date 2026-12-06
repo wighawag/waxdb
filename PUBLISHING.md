@@ -28,20 +28,20 @@ Publishing is gated on the full contract suite on purpose. This is a protocol, a
 
 Trusted publishing is configured **per package on npmjs.com**, and that setting lives on the package. A package that does not exist yet has nowhere to hold it, so each name has to exist once before OIDC can take over.
 
-Current state:
+Current state: **done for all three.** Each was published once by hand as a `0.0.0` placeholder, and every release since has gone through the workflow with provenance.
 
-| package | on npm | needs |
+| package | on npm | trusted publisher |
 | --- | --- | --- |
-| `waxdb` | `0.0.0` | trusted publisher |
-| `@waxdb/server` | **not published** | first publish, then trusted publisher |
-| `@waxdb/client` | **not published** | first publish, then trusted publisher |
+| `waxdb` | yes | registered |
+| `@waxdb/server` | yes | registered |
+| `@waxdb/client` | yes | registered |
 
-The scoped pair are new names under the `@waxdb` org. Publish each once from your own machine so the package exists and can hold the setting:
+The rest of this section is kept for the next new name. The scoped pair were new names under the `@waxdb` org, and each was published once from a developer machine so the package existed and could hold the setting:
 
 ```bash
 npm login
 pnpm build
-cd packages/server && npm publish --access public   # at 0.0.1, as committed
+cd packages/server && npm publish --access public
 cd ../client      && npm publish --access public
 ```
 

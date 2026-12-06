@@ -4,11 +4,13 @@ Ordered. [SPEC.md](SPEC.md) is the target, [DECISIONS.md](DECISIONS.md) is why.
 
 ## Next
 
-- [ ] **Bootstrap the two new npm names.** Releases go through changesets and npm Trusted Publishing (OIDC, no token) via `.github/workflows/release.yml`, but that setting lives *on a package*, so `@waxdb/server` and `@waxdb/client` have to exist before they can hold it. Publish each once by hand, then register the trusted publisher for all three. [PUBLISHING.md](PUBLISHING.md) has the steps. `waxdb` itself is already on npm at `0.0.0`.
+- [ ] **Deploy decision 21.** The code on `main` does Ed25519 owners, and the packages are published from it through the normal changesets flow ([PUBLISHING.md](PUBLISHING.md)), but `waxdb.rim.workers.dev` still runs the secp256k1 build, so the live service and this repository disagree until this is done. By hand, in this order:
+  - clear the `waxdb` KV namespace, or start a fresh one. Its records are conformance leftovers with `0x` owners, which are now `invalid_owner`: unreachable rather than misread, so this is tidiness and not a safety step
+  - `wrangler versions upload`, point `LIVE_URL` at the preview URL and run `pnpm test:live` before taking traffic (see the item on the live suite below). The suite now also replays the refusals in `vectors.json` against real KV
+  - `pnpm run deploy`
+  - do not touch `secp256k1-kv-db`. It is a separate worker with its own namespace and it is not affected
 
-  Publish order needs no thought once that is done: `waxdb` depends on `@waxdb/server` through `workspace:*`, and changesets publishes in dependency order.
-
-- [ ] **Move the consumers over.** `synqable`'s adapter (`sync/adapters/secp256k1-db`) speaks the old JSON-RPC protocol and needs a waxdb sibling. `@waxdb/client` is the replacement and its `Signer` is structural, so `Secp256k1Signer` satisfies it unchanged: waxdb kept `signMessage(string)`.
+- [ ] **Move the consumers over.** `synqable`'s adapter (`sync/adapters/secp256k1-db`) speaks the old JSON-RPC protocol and needs a waxdb sibling. `@waxdb/client` is the replacement. Since decision 21 its signer is an Ed25519 key, so the consumer derives one for waxdb alone (SPEC.md, Keys) instead of handing over its `Secp256k1Signer`.
 
 - [ ] **Compression in the consumer.** `jolly-roger`'s serializer is plain `JSON.stringify`; `stratagems` compresses before encrypting. The new consumer should do the same, and it matters more than any server-side limit (DECISIONS.md #13).
 
@@ -39,3 +41,5 @@ Ordered. [SPEC.md](SPEC.md) is the target, [DECISIONS.md](DECISIONS.md) is why.
 - [x] **Bump the worker test toolchain.** `@cloudflare/vitest-pool-workers` 0.22 and vitest 4, so the local worker tests run a workerd that supports the deployed compatibility date instead of silently falling back.
 - [x] **The client**, MIT, with no runtime dependencies and its own implementation of the wire format, held to `vectors.json` (DECISIONS.md #20).
 - [x] **Fix the licence contradiction.** The root `LICENSE` was still the predecessor's MIT text while every `package.json` said `AGPL-3.0-only`.
+- [x] **Bootstrap the npm names.** `@waxdb/server`, `@waxdb/client` and `waxdb` all exist on npm with their trusted publisher registered, and releases go through changesets and npm Trusted Publishing (OIDC, no token) via `.github/workflows/release.yml`. First released that way as `@waxdb/server` 0.1.0, `@waxdb/client` 0.1.0 and `waxdb` 0.2.0, each with provenance. [PUBLISHING.md](PUBLISHING.md) keeps the steps for a fourth package.
+- [x] **Implement decision 21: Ed25519 owners.** The owner is `ed25519-<key>`, lowercase only, and signatures are pure Ed25519 over the message bytes, verified with `delegated-identity/ed25519` and its pre-checks. secp256k1, EIP-191 and keccak are gone from the server's code and its direct dependencies. The client's signer is `{publicKey, sign(bytes)}`, still with no runtime dependencies. `vectors.json` pins the key, the deterministic signatures and five refusals, and the contract suite replays the refusals on every platform. One Ed25519 verification measured 34.5 µs on workerd (`bench/`). Not yet deployed: see Next.
