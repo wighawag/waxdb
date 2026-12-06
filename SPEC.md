@@ -4,7 +4,7 @@ Normative. Every rule here is checkable, and the ones that look fussy are load-b
 
 There is one format and no version field. The reasoning is DECISIONS.md #6, and the short version is that the message text already separates this format from any other, and the namespace already partitions data, so a version number would be insurance against a change nobody can specify.
 
-waxdb stores one record per `(namespace, owner)`. A record is an opaque **payload of bytes** plus the signature that authorises it. Writes carry a secp256k1 signature over a message that binds every field of the write, and a counter that must increase. The server verifies and stores; it never interprets what it stores.
+waxdb stores one record per `(namespace, owner)`. A record is an opaque **payload of bytes** plus the signature that authorises it. Writes carry an Ed25519 signature over a message that binds every field of the write, and a counter that must increase. The server verifies and stores; it never interprets what it stores.
 
 **Reads are authenticated by default.** A record is readable only by its owner, who proves it with a short-lived token signed by the same key that writes it. This is a **deployment setting, not a per-record one**: an operator can open a deployment up with `PUBLIC_READS`, and nothing about it appears in the signed message or in the stored record.
 
@@ -16,7 +16,7 @@ waxdb stores one record per `(namespace, owner)`. A record is an opaque **payloa
 
 | term | meaning |
 | --- | --- |
-| `owner` | the ethereum address whose key authorises writes, and whose record this is |
+| `owner` | the public key that authorises writes, tagged with its algorithm, and whose record this is. Not an ethereum address: see [Keys](#keys) |
 | `namespace` | an opaque client-chosen partition. The server stores it and never parses it |
 | `counter` | an unsigned integer that must strictly increase per record |
 | `payload` | opaque bytes. May be ciphertext, compressed JSON, anything, including empty |
@@ -28,18 +28,22 @@ Every one of these is a rejection rule, never a normalisation rule. A value that
 | field | form |
 | --- | --- |
 | `namespace` | `[a-z0-9._-]{1,255}`, not `.` or `..`, not starting with `.` |
-| `owner` | `0x` followed by 40 lowercase hex characters |
+| `owner` | `ed25519-` followed by 64 lowercase hex characters, the raw 32-byte public key |
 | `counter` | `0` or `[1-9][0-9]*`. No leading zeros, no hex, no exponent |
 | `expected` | `any`, `none`, or a `counter` |
 | `expires` | unix **seconds**, `0` or `[1-9][0-9]*`. No leading zeros |
 | `payloadHash` | `0x` followed by 64 lowercase hex characters, `SHA-256` of the payload bytes |
-| `signature` | `0x` followed by 130 hex characters |
+| `signature` | `0x` followed by 128 lowercase hex characters, the 64-byte Ed25519 signature |
 
-The `owner` may be sent in any case in a URL and is lowercased before use. The signed message always uses the lowercase form, so a client that signs a checksummed spelling fails verification rather than writing something it did not intend.
+The `owner` is lowercase everywhere, in the URL as in the signed message, and an uppercase spelling is `invalid_owner` rather than being lowercased. The predecessor's rule of lowercasing the URL existed to accommodate checksummed ethereum addresses; a public key has no checksummed form, so the general rule applies: reject, never normalise.
+
+The `signature` is lowercase too, although it is not part of the signed message and its case could not change what was signed. It is stored and handed back verbatim, and under the verification rules below a signature has exactly one encoding; a second spelling of the same bytes would undo that. An uppercase one is `invalid_signature_format`.
+
+The algorithm tag is part of the owner, so it is part of the storage key and of the signed message. Two keys of different algorithms can never name the same record, and a signature can never be verified under an algorithm its signer did not choose. `ed25519` is the only tag today.
 
 The `namespace` charset is deliberately narrow, and every restriction in it is paying for something:
 
-- **ASCII**, so the byte length of the signed message equals its character count, which makes the classic EIP-191 length-prefix bug structurally impossible rather than merely documented.
+- **ASCII**, so the signed message is the same bytes in every encoding a client might reach for, and its byte length equals its character count.
 - **No `/`**, so the storage key splits into exactly two segments and decomposes uniquely.
 - **URL-path-safe**, so a namespace never needs percent-encoding in a request.
 - **Lowercase only.** Every segment of the key is then lowercase, since `owner` already is. Without this, a case-sensitive store and a case-insensitive filesystem would disagree about whether `Conquest` and `conquest` are one record or two, and no amount of documentation would stop a human making the same mistake.
@@ -57,11 +61,13 @@ value    = the payload bytes, verbatim
 metadata = {"counter": "…", "signature": "0x…", "deleted": false, "dataHash": "0x…"}
 ```
 
-`dataHash` is the `SHA-256` from the `Data:` line. It is **stored rather than recomputed**, because both paths that need it forbid recomputing it: a read streams and is never hashed, and `head` must never touch the payload. It cannot be derived from the rest either, since a signature yields a public key given a digest and never the reverse. Storing it is what makes the listing below genuinely describe a record: without it the stored signature cannot be checked without transferring the payload.
+`dataHash` is the `SHA-256` from the `Data:` line. It is **stored rather than recomputed**, because both paths that need it forbid recomputing it: a read streams and is never hashed, and `head` must never touch the payload. It cannot be derived from the rest either: a signature can be checked against a hash, never turned back into one. Storing it is what makes the listing below genuinely describe a record: without it the stored signature cannot be checked without transferring the payload.
 
 It is present exactly when `deleted` is false. A tombstone is authorised by the `waxdb delete` message, which has no `Data:` line, so it has no signed payload hash and storing one would mean inventing a hash nobody signed.
 
-Because `/` appears in no field, the key is exactly two `/`-separated segments and decomposes uniquely. Maximum key length is 255 + 1 + 42 = 298 bytes, inside Cloudflare KV's 512-byte limit. The metadata serialises to about 280 bytes, inside KV's 1024-byte limit.
+Because `/` appears in no field, the key is exactly two `/`-separated segments and decomposes uniquely. Maximum key length is 255 + 1 + 72 = 328 bytes, inside Cloudflare KV's 512-byte limit. The metadata serialises to under 300 bytes, inside KV's 1024-byte limit.
+
+Because the owner is the public key itself, a key-and-metadata listing is enough to verify every stored signature: the message is rebuilt from the key, the counter and `dataHash`, and checked against the owner, with no payload and no other lookup. That property is why the owner is the raw key rather than a hash of it (DECISIONS.md #21).
 
 The value is the payload and nothing else: no envelope, no encoding, no escaping. `namespace` and `owner` live in the key and `counter` and `signature` live in the metadata, so a record is fully described by a key-and-metadata listing without reading a single value.
 
@@ -148,19 +154,36 @@ The message binds a **hash of the payload bytes** and says nothing about how tho
 
 ## Digest and verification
 
-EIP-191 `personal_sign`:
+Pure Ed25519 (RFC 8032, not Ed25519ph, no context string) over the bytes of the message:
 
 ```
-digest = keccak256(0x19 || "Ethereum Signed Message:\n" || byteLength(message) || message)
+signature = Ed25519.sign(ownerPrivateKey, utf8(message))
+valid     = Ed25519.verify(ownerPublicKey, utf8(message), signature)
 ```
 
-`byteLength` is the UTF-8 byte length in decimal ASCII. The message is ASCII by construction so this equals the character count, but implementations should still compute bytes so the invariant survives any future charset change.
+There is no prefix and no pre-hash: the message is a few hundred bytes and Ed25519 hashes it internally. The public key is the hex in `owner` after `ed25519-`. Nothing is recovered from a signature, so a mismatch is a failed verification against the key the request names.
 
-The signer is recovered from the digest and the signature and must equal `owner`, compared case-insensitively.
+**Every verifier must accept the same set of signatures.** Ed25519 implementations disagree on edge cases (OpenSSL, BoringSSL and Safari each apply their own rule, and WebCrypto's cannot be configured), so before the cryptographic check a verifier must reject:
 
-**Two hashes, and they are not interchangeable.** The message digest is `keccak256`, because EIP-191 says so and there is no choice. The payload hash on the `Data:` line is `SHA-256`, because it is the only hash in the protocol whose cost scales with anything. The message is a few hundred bytes, so keccak over it is free; the payload is up to the deployment's cap, and SHA-256 is native in Workers, browsers and Node while keccak is not. Measured in a Worker, hashing 10 MiB costs 5.1 ms with `crypto.subtle.digest("SHA-256", …)` against 179 ms with the fastest keccak an implementation can actually install. That is the whole reason for the second primitive, and DECISIONS.md #17 has the numbers.
+- a signature whose `S` is not below the group order `L` (non-canonical, and the source of malleability)
+- an `A` (the owner key) or `R` (the first half of the signature) that is not a canonical encoding, or that is a point of small order
 
-Signature malleability is not rejected. `(r, s, v)` and `(r, -s, v')` recover the same address for the same message, so both authorise the same write, and the record keeps whichever form was submitted.
+With those rejected, the remaining disagreements cannot arise, and a signature has exactly one encoding.
+
+**A refusal by these checks is a failed verification, not a malformed field.** The field forms are syntax: an `owner` of 64 lowercase hex characters is a valid owner even when the key it spells is non-canonical or of small order, and a 64-byte `signature` is well-formed whatever its `S` and `R`. Such a request gets as far as verification and fails there, so a write answers `signature_mismatch` and a read token is simply wrong, which answers what absence answers. Nothing can ever be stored under an owner the checks refuse, so there is nothing for `invalid_owner` to protect, and keeping it syntactic means a client can validate an owner without any curve arithmetic. The server uses `delegated-identity/ed25519`, which implements exactly these checks before a WebCrypto verify (a JS fallback where WebCrypto lacks Ed25519), so waxdb accepts the same signatures as missiv and the other services on that package.
+
+**One protocol hash.** The payload hash on the `Data:` line is `SHA-256`, the only hash in the protocol whose cost scales with anything, and native in Workers, browsers and Node. Measured in a Worker, hashing 10 MiB costs 5.1 ms with `crypto.subtle.digest("SHA-256", …)` against 179 ms with the fastest keccak an implementation can actually install (DECISIONS.md #17). The SHA-512 inside Ed25519 is part of the signature algorithm, not a protocol choice. keccak no longer appears anywhere.
+
+## Keys
+
+The owner key is a **local key the application holds**, never a wallet: a write happens on every debounced sync, so nobody is ever prompted. waxdb does not care how it was made. A wallet may be the root it is derived from, which is how every device of one user ends up with the same key and so the same records, but no wallet, account or chain takes part in any check.
+
+Two rules for whoever derives it:
+
+- **Derive it for waxdb alone**, under its own label (for example HKDF-SHA256 of the app's origin entropy with a waxdb-specific info string). Reusing a key that also signs for another service, missiv's signing key for one, would let one service's compromise or rotation reach the other and would let the two link an owner across them. The `waxdb` header already keeps the signatures from crossing over, so this is about the keys, not the messages.
+- **Changing the derivation changes the owner**, and so starts from an empty record. Under decision 2 a device simply re-pushes, but a fresh device that relied on the server copy finds nothing.
+
+**Moving to a new key is client-side, and needs nothing from the server.** A client that changes its key keeps the old derivation for a migration period. When the new owner has no record, it derives the old key, reads the old record with a read token signed by it, writes the payload under the new owner with `Expected: none`, and tombstones the old record. The same procedure moves a record to a key of a new algorithm. It needs one thing from an operator: an algorithm tag, once accepted, stays accepted until its retirement has been announced long enough for clients to move.
 
 ## Counter rules
 
@@ -193,7 +216,7 @@ The server checks, in this order:
 1. **Syntax.** A malformed expiry or signature is `400 invalid_read_token`. This is decided before any storage lookup, so it reveals nothing about the record while staying debuggable.
 2. **Not expired**: `expires + T >= now`, with the same **T = 60 seconds** the write ceiling uses, so a client whose clock runs slightly behind is not locked out of its own data.
 3. **Not absurdly long-lived**: `expires <= now + MAX_READ_TOKEN_SECONDS`, so no client can mint a credential that outlives its usefulness.
-4. **Signed by the owner**: recover from the `waxdb read` message and compare to `owner`.
+4. **Signed by the owner**: the signature over the `waxdb read` message verifies against `owner`.
 
 **Every failure of 2, 3 or 4 answers `404` with `{"found": false}`, exactly as absence does**, and so does a read with no token at all. A `401` would tell an unauthenticated prober that a record exists, which is precisely the metadata the token protects. Only an authenticated reader can tell the difference between a record and nothing.
 
@@ -317,15 +340,15 @@ Every non-2xx response except `304` and the `404` above has `Content-Type: appli
 | status | code | |
 | --- | --- | --- |
 | 400 | `invalid_namespace` | charset or length |
-| 400 | `invalid_owner` | not a 20-byte hex address |
+| 400 | `invalid_owner` | not a known algorithm tag followed by 32 bytes of lowercase hex. Syntax only: a key the pre-checks refuse is `signature_mismatch` |
 | 400 | `invalid_counter` | missing or not canonical decimal |
 | 400 | `invalid_expected` | not `any`, `none` or canonical decimal |
-| 400 | `invalid_signature_format` | not 65 bytes of hex |
+| 400 | `invalid_signature_format` | missing, or not 64 bytes of lowercase hex |
 | 400 | `invalid_read_token` | malformed read expiry or signature. Never returned for a token that is merely wrong or expired |
 | 400 | `invalid_data_hash` | missing or malformed on a `PUT` |
 | 400 | `data_hash_mismatch` | the body does not hash to `Waxdb-Data-Hash`. Usually a truncated upload |
 | 400 | `counter_in_future` | above the ceiling. Carries `Waxdb-Server-Time` so a client can measure its own skew |
-| 401 | `signature_mismatch` | recovered signer is not `owner` |
+| 401 | `signature_mismatch` | the signature does not verify against `owner`, including one refused by the pre-checks |
 | 405 | `method_not_allowed` | anything outside the verbs above |
 | 409 | `counter_not_increasing` | with `current` |
 | 409 | `precondition_failed` | `expected` did not match, with `current` |
@@ -360,7 +383,7 @@ Because the payload is stored verbatim, the platform's 25 MiB value limit applie
 
 The default of 10 MiB is set by the Worker rather than the store. A write holds the payload once while hashing and verifying it, so memory is roughly one to two times the payload against a 128 MB isolate shared across the concurrent requests it is serving.
 
-**CPU is what decides which plan a deployment can run on**, and it is overwhelmingly a write cost. A read is streamed and never hashed, so it is cheap at any size; verifying a read token adds one signature recovery, which is constant and independent of payload size. A write must hash the whole payload before it can verify anything, so its cost is linear in it.
+**CPU is what decides which plan a deployment can run on**, and it is overwhelmingly a write cost. A read is streamed and never hashed, so it is cheap at any size; verifying a read token adds one signature verification, which is constant and independent of payload size. A write must hash the whole payload before it can verify anything, so its cost is linear in it.
 
 | | Workers Free | Workers Paid |
 | --- | --- | --- |
@@ -373,24 +396,30 @@ Measured on real workerd (DECISIONS.md #17, reproducible from `bench/`), the two
 | | |
 | --- | --- |
 | SHA-256 of the payload | ~1960 MiB/s, so **5.1 ms at 10 MiB** |
-| one signature recovery, plus the EIP-191 keccak | **0.66 ms**, whatever the payload |
+| one Ed25519 verification, pre-checks and key import included | **about 0.04 ms** through WebCrypto, whatever the payload (DECISIONS.md #21). The secp256k1 recovery it replaced costs seven times that in the same run |
 
-So the worst request the default cap permits, a 10 MiB write, is about 5.8 ms of CPU, and **fits inside the free plan's 10 ms budget**. The daily KV write ceiling of 1,000 is what binds a free-tier deployment, not CPU, and it binds long before anything with real users. Everything else in this specification behaves identically on both plans.
+So the worst request the default cap permits, a 10 MiB write, is about 5.1 ms of CPU, and **fits inside the free plan's 10 ms budget**. The daily KV write ceiling of 1,000 is what binds a free-tier deployment, not CPU, and it binds long before anything with real users. Everything else in this specification behaves identically on both plans.
 
 This is only true because the payload hash is SHA-256. Under keccak the same write costs 179 ms, and a free-tier cap would have had to be around 400 KB.
+
+The two rows come from two runs of `bench/`. The verification was measured for decision 21, in a run where the native SHA-256 is faster than in decision 17's (10 MiB took 4.2 ms rather than 5.1). The slower hashing figure is the one kept, so the budget above is stated conservatively, and the verification is too small a share of it for the mix to matter.
+
+That figure is WebCrypto's. Where a runtime has no Ed25519 in WebCrypto the verifier falls back to JavaScript, which measured 0.22 ms in a Worker. Workers, Node, Bun and current browsers all have it, so a server never takes that path in practice.
 
 Clients should compress before encrypting, which typically shrinks account-style JSON several-fold and is the only lever that makes a whole-payload sync cheap. Compressing after encryption does nothing.
 
 ## Cross-implementation vectors
 
-The message encoding is the only thing keeping a client and the server in agreement, and it has no external standard to fall back on. `vectors.json` pins `(inputs → message → digest)` and is exercised by the server tests and by every client implementation. A change to the encoding that does not update the vectors in the same commit will surface only as `signature_mismatch` in production.
+The message encoding is the only thing keeping a client and the server in agreement, and it has no external standard to fall back on. `vectors.json` pins `(private key → owner)` and `(inputs → message → signature)`. Ed25519 signing is deterministic, so the signature itself is pinned rather than only its validity. The file is exercised by the server tests and by every client implementation.
+
+It also pins **refusals**: requests a server must reject, each with the status and code it must answer. Three are cryptographic, and each one satisfies the verification equation, so a verifier without the pre-checks accepts it: an `S` that is not below `L` (the valid signature with `L` added), a small-order `A` (the identity as owner, under which one signature fits every message), and a small-order `R` (made with the real key). Those answer `signature_mismatch`. Two are syntactic: an uppercase owner and an uppercase signature, each otherwise valid, so a server that lowercased instead of rejecting would store the write. A verifier that passes the ordinary vectors and has not been run against the refusals has shown only that it accepts what it should. A change to the encoding that does not update the vectors in the same commit will surface only as `signature_mismatch` in production.
 
 ## Deferred, by design and without a break
 
-- **Delegated writes**, where the signer is a session key and `owner` is a user account. Non-breaking because `Owner` is already in the signed message: only the authorisation rule changes, and the delegation proof rides as an unsigned header.
-- **EIP-712 signing**, if a third-party wallet should ever auto-sign writes scoped to an origin. That is a different message format, so it is a different service or a namespace the client moves to, at a cost known in advance: a client-side re-push.
+- **Delegated writes**, where the signer is a session key and `owner` is a longer-lived key that delegated to it. Non-breaking because `Owner` is already in the signed message: only the authorisation rule changes, and the delegation proof rides as an unsigned header.
+- **Post-quantum signatures**, as a new algorithm tag. The owner form already has room for one, but not the store: an ML-DSA-44 signature is 2420 bytes and its public key 1312, against KV's 1024-byte metadata and 512-byte key, so such a tag needs the signature stored outside the metadata and an owner that is a hash of the key, carried in a header. That is a storage-seam change plus a new tag, and existing Ed25519 records are untouched. It is also the lesser half of post-quantum safety: the payload's encryption is the client's, and a key derived from an elliptic-curve root is not post-quantum whatever waxdb signs with (DECISIONS.md #21).
 - **Streaming writes**, which need a content-addressed two-phase design (upload a blob under its own hash, then point a small signed record at it). That also brings deduplication and orphan collection. Additive: a new endpoint, no change to the message.
-- **Sharing a private record with someone other than its owner.** That is an ACL, and it needs a way for an owner to name a reader and for that grant to be revocable, which is a feature rather than a field. The owner-only case needs none of it, and the multi-device case is already covered because devices deriving the same key share one address.
+- **Sharing a private record with someone other than its owner.** That is an ACL, and it needs a way for an owner to name a reader and for that grant to be revocable, which is a feature rather than a field. The owner-only case needs none of it, and the multi-device case is already covered because devices deriving the same key share one owner.
 - **Per-item records** instead of one payload, using `scope`-style namespaces such as `app.ops-<id>`. Already possible with no protocol change. It trades away the consistent snapshot and leaks item count and sizes to the server.
 - **Compare-and-swap.** A `Storage` seam change rather than a wire change.
 - **Rate limiting and quotas** beyond the platform's own. Platform-layer concerns, outside the core.

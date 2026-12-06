@@ -32,6 +32,8 @@ Note that server-side migration is not merely undesirable here, it is **impossib
 
 What remained of EIP-712's value, structural unambiguity and separation between apps, are properties of the encoding rather than of the standard, and labelled text with fixed line counts and newline-free fields provides both. It also matches the house pattern in `etherplay-delegation`, keeps `signMessage(string)` as the only signer capability required, and keeps the signer's input constant-size by hashing `data`.
 
+*Since decision 21 the signature is Ed25519 rather than EIP-191, and the signer signs the message bytes rather than calling `signMessage(string)`. The reasoning above about the message itself is unchanged: labelled text, fixed line counts, a hashed payload.*
+
 **Costs.** A third-party wallet can never auto-sign a waxdb write, because there is no domain for it to scope against. If that becomes desirable it is a different message format, which per decision 6 means a different service or a namespace the client moves to, at a price known in advance: a client-side re-push.
 
 ## 4. The counter keeps its ceiling, with T = 60 seconds
@@ -173,7 +175,7 @@ The other cost is that failures have to be indistinguishable from absence, so a 
 
 The third cost is the one to be clear-eyed about: **a deployment is all-authenticated or all-open.** Mixing public and private records in one deployment would need the choice inside the signed message, and per decision 6 there is no cheap way to add a line later. An app that wants both runs two deployments. That is the deliberate trade: keeping this out of the format is what makes it free to change, and the price is that it cannot vary per record.
 
-Sharing with anyone other than the owner is deliberately not here either: it is an ACL, with naming and revocation, and it is a feature rather than a field. Multiple devices are already covered, because devices deriving the same key share one address.
+Sharing with anyone other than the owner is deliberately not here either: it is an ACL, with naming and revocation, and it is a feature rather than a field. Multiple devices are already covered, because devices deriving the same key share one owner.
 
 ## 17. The payload is hashed with SHA-256, not keccak
 
@@ -197,6 +199,8 @@ Three things the measurement decided that the estimate could not:
 - **A 10 MiB write fits on Workers Free.** 5.1 ms of hashing plus 0.66 ms of verification is 5.8 ms against a 10 ms budget. Under keccak the same write is 179 ms, and the free-tier cap would have had to be around 400 KB. This is why decision 15's default moved from 4 MiB to 10 MiB: the number that forced it down was an estimate that turned out to be wrong.
 - **WASM is not an escape hatch.** workerd refuses to compile WebAssembly at runtime (`Wasm code generation disallowed by embedder`), and `hash-wasm` and every comparable package compile an embedded blob when they load, so all of them fail outright in a Worker. The 320 MiB/s column was obtained by intercepting `WebAssembly.compile` under Node to extract hash-wasm's raw module, declaring it in the worker config, and driving its private undocumented ABI by hand. That is a vendored fork, not a dependency, and it still loses by 6x.
 - **The pure-JS fallback is fine.** `crypto.subtle` is undefined in a browser outside a secure context, so a client on plain `http://` needs a JS SHA-256. At 163 MiB/s it is still three times faster than the *fastest* JS keccak, so the fallback path is better than keccak's happy path.
+
+*Since decision 21 there is no keccak left in the protocol: the EIP-191 digest went with secp256k1, so SHA-256 is now the only protocol hash and the two-hash cost below no longer applies.*
 
 **Costs.** Two hash functions in one protocol rather than one. A client now needs SHA-256 as well as the keccak it already has, though SHA-256 is in every runtime's standard library and the marginal cost is a single call.
 
@@ -266,6 +270,37 @@ That sounds like a cost and is mostly a benefit, because it is the arrangement t
 The client also has **no runtime dependencies at all**, which is deliberate: a permissive licence is only useful if the dependency tree underneath it is too, and the wire format is small enough to own outright.
 
 `vectors.json` is data rather than code, and it exists to be consumed by client implementations this project will never see, so it should be usable regardless of the licence of whatever reads it.
+
+## 21. The owner is an Ed25519 public key, not an ethereum address
+
+**Why.** The ethereum address was inherited from the predecessor, not chosen. waxdb's signer is always a local key the application holds (decision 3: a write happens on every debounced sync, so no wallet is ever prompted), and nothing in the protocol ever asks what account that key belongs to. A wallet may be the root the key is derived from, but it takes part in no check. So the owner only needs to be a key, and secp256k1 with EIP-191 was paying for ethereum compatibility that nothing used:
+
+- **Cost.** Measured on real workerd with `bench/`, one Ed25519 verification as the server runs it (the JS pre-checks, a raw-key import and the WebCrypto verify) is **34.5 µs**, against **257.5 µs** in the same run for the secp256k1 recovery and its two keccaks: 7.5 times cheaper. That run is not decision 17's, which put the same recovery at 0.66 ms and SHA-256 of 10 MiB at 5.1 ms where this one measured 4.2 ms, so the two verifications are only comparable within a run (`bench/README.md` says which lines moved and which way). missiv's ADR-0004 measured about 70 µs on Node 24. The JS fallback `delegated-identity` takes where WebCrypto has no Ed25519 costs 219 µs in a Worker, barely better than the recovery, so the gain is WebCrypto's and not the curve's. Ed25519 is native in Workers, Node, Bun and current browsers. keccak leaves the protocol entirely, which removes the last reason for a client to carry it.
+- **Crypto agility.** The owner carries its algorithm tag, `ed25519-<key>`. The tag is in the storage key and in the signed message, so records of different algorithms can never collide and a signature is never checked under an algorithm its signer did not pick. A post-quantum signature becomes a new tag rather than a new service.
+- **The house direction.** missiv made the same move for the same reasons (its ADR-0004, 2026-11-27: Ed25519 and X25519 keys derived from the origin entropy, secp256k1 kept only for on-chain delegations). The server verifies with `delegated-identity/ed25519` (MIT, so usable from AGPL code), which runs the JS pre-checks that make every Ed25519 implementation accept the same signatures. waxdb and missiv therefore agree on what a valid signature is.
+
+This is a breaking change made as an edit, with no version field, as decision 6 prescribes. It is affordable now because nothing depends on waxdb yet: `@waxdb/server` 0.1.0, `@waxdb/client` 0.1.0 and `waxdb` 0.2.0 are on npm, but no consumer has moved over, and the records in the live namespace are the conformance suite's. The packages are 0.x, so the break ships as a minor bump whose changelog says it is breaking. Those records have `0x` owners, which are now `invalid_owner`, so they are unreachable rather than misread. The predecessor is a separate worker (`secp256k1-kv-db`) with its own namespace and code (decision 1), and is not affected.
+
+**The owner is the raw key, not a hash of it.** Hashing the key would give every algorithm one owner shape and keep large keys out of URLs, at the price of a public-key header on every request. For Ed25519 it buys nothing: the key is 32 bytes and fits the storage key comfortably (328 bytes worst case against 512). And the raw key keeps a property the storage layout was built for: a key-and-metadata listing verifies every stored signature with no payload and no other lookup (the reason `dataHash` is stored). A hashed owner would need the key stored beside it.
+
+The algorithms that would want a hash cannot use the current storage anyway. ML-DSA-44's signature is 2420 bytes and its public key 1312, against KV's 1024 bytes of metadata and 512 of key. Such a tag needs a storage-seam change to hold its signature, and its owner form (a tagged hash with the key in a header) is decided then, with the problem in front of it rather than guessed now.
+
+**Three things the implementation settled**, each where the text above left room:
+
+- **Everything is lowercase, the signature included.** The predecessor accepted a signature in either case, on the reasoning that it is not part of the signed message. That reasoning still holds and is no longer enough: with `S < L` enforced a signature has one encoding, the record stores it verbatim, and a second spelling of the same bytes would hand back the malleability the pre-checks remove. So an uppercase signature is `invalid_signature_format`, as an uppercase owner is `invalid_owner`.
+- **A key the pre-checks refuse is still a valid owner.** `invalid_owner` is syntax, a known tag and 32 bytes of lowercase hex. A small-order or non-canonical key passes it and fails verification, so a write under it answers `signature_mismatch`. Nothing can ever be stored there, so a stricter field rule would protect nothing, and it would cost every client that validates an owner a field comparison and a table of small-order points.
+- **The client's signer is `{publicKey, sign(bytes)}`** and nothing else: the raw 32-byte key, and a function from message bytes to a 64-byte signature that may be async. The client ships no Ed25519 of its own, which is what keeps it at zero runtime dependencies (decision 20); WebCrypto, `@noble/curves` and `delegated-identity` all fit behind those two members in a few lines.
+
+`vectors.json` pins the refusals beside the signatures, and each cryptographic one is built to satisfy the verification equation, so that it is the pre-check being tested and not a signature that was simply wrong. The small-order `R` vector turned out to be its own argument: Node's OpenSSL refuses it and `@noble/curves` accepts it under RFC 8032's strict decoding, which is the disagreement the pre-checks exist to remove, reproduced on one machine.
+
+**Keys are the client's, and so is moving between them.** SPEC.md's Keys section asks for a key derived for waxdb alone and states that a new key is a new owner. Moving a record to a new key, derivation or algorithm is client-side, as decision 2 already says any migration must be: read with the old key, write under the new one with `Expected: none`, tombstone the old record. The only server obligation is to keep accepting a tag until its retirement has been announced long enough for clients to move.
+
+**Costs.**
+
+- **An ethers `Wallet` is no longer a signer.** The client's signer must sign raw bytes with Ed25519 and expose its public key. Any app already holding a local key derives an Ed25519 one beside it, and `delegated-identity` shows how (HKDF-SHA256 of the origin entropy under a label of its own).
+- **The owner is longer**, 72 characters against 42, in every URL and storage key.
+- **Ed25519's verifier divergence is ours to manage.** The pre-checks exist because implementations disagree on edge cases; they live in `delegated-identity`, so a fix there has to reach waxdb through a dependency bump.
+- **Not post-quantum, and not pretending to be.** A quantum computer breaks Ed25519 as it breaks secp256k1, so this is no regression and no fix. For waxdb the larger exposure is the payload: it is ciphertext stored for a long time, and if its key is derived from a wallet's secp256k1 signature, recording it now and decrypting it later works whatever waxdb signs with. That root problem is the client's, and is written up in missiv's `work/notes/ideas/post-quantum-encryption-root.md`.
 
 ## The frozen predecessor
 
