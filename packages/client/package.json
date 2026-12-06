@@ -1,6 +1,6 @@
 {
 	"name": "@waxdb/client",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "MIT client for waxdb: a key-value store authenticated by Ed25519 signatures",
 	"license": "MIT",
 	"repository": {
