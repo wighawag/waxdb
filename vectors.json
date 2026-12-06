@@ -1,182 +1,236 @@
 {
-	"$comment": "Cross-implementation vectors for the waxdb signed message. See SPEC.md, \"Cross-implementation vectors\". Regenerate with `pnpm --filter @waxdb/server run vectors`. A change to the encoding that does not update this file in the same commit surfaces only as signature_mismatch in production. This file is data rather than code and is published under the MIT licence (see packages/client/LICENSE), so any client implementation may use it regardless of its own licence.",
-	"license": "MIT",
-	"privateKey": "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318",
-	"signer": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
-	"hashes": {
+	"$comment": "Cross-implementation vectors for the waxdb signed message. See SPEC.md, \"Cross-implementation vectors\". Regenerate with `pnpm --filter @waxdb/server run vectors`. A change to the encoding that does not update this file in the same commit surfaces only as signature_mismatch in production.",
+	"algorithms": {
 		"payload": "SHA-256",
-		"messageDigest": "keccak256, via EIP-191 personal_sign"
+		"signature": "Ed25519 (RFC 8032, pure: not Ed25519ph, no context) over the UTF-8 bytes of the message. Deterministic, so every signature here is the only one a conforming signer can produce."
 	},
+	"privateKey": "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318",
+	"$privateKey": "The 32-byte seed RFC 8032 calls the private key. Fixed so this file is reproducible, and never used for anything real.",
+	"publicKey": "0x80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
+	"owner": "ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
 	"vectors": [
 		{
 			"name": "store, minimal",
 			"intent": "store",
 			"inputs": {
 				"namespace": "app",
-				"owner": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
+				"owner": "ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
 				"counter": "0",
 				"expected": "any",
 				"payload": "0x",
 				"payloadHash": "0xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 			},
-			"storageKey": "app/0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
-			"message": "waxdb store\nNamespace: app\nOwner: 0x2c7536e3605d9c16a7a3d7b1898e529396a65c23\nCounter: 0\nExpected: any\nData: 0xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-			"messageByteLength": 174,
-			"digest": "0x24b1b01157a2773acf56fe39edef353bd1710e126221cd151e0c36a876827d06",
-			"signature": "0x820b7bf53eacacbde17e3c9cdc5093b7a2f8f4a2ecbe44305a1b03b55814af1042156525de3132437568590649f75e6bd28de7c58e5c9745d310cd5ebd60592a1b",
-			"signer": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23"
+			"storageKey": "app/ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
+			"message": "waxdb store\nNamespace: app\nOwner: ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d\nCounter: 0\nExpected: any\nData: 0xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+			"signature": "0x7c393e3d3ab750a16d9d909c2a3690603fb03fcbd960eabdb0957dbff474bb1c50fa148e5f9a85a469f9b63b5919303dabdaeef0ee93c9df37452731501f0c05"
 		},
 		{
 			"name": "store, millisecond counter",
 			"intent": "store",
 			"inputs": {
 				"namespace": "my.app-name_v2",
-				"owner": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
+				"owner": "ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
 				"counter": "1756290000000",
 				"expected": "any",
 				"payload": "0x68656c6c6f207761786462",
 				"payloadHash": "0xb5b61e26984a9753cd53161750bd8a5b3fe72a360ce90d61c5c2e54fe53cac8e"
 			},
-			"storageKey": "my.app-name_v2/0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
-			"message": "waxdb store\nNamespace: my.app-name_v2\nOwner: 0x2c7536e3605d9c16a7a3d7b1898e529396a65c23\nCounter: 1756290000000\nExpected: any\nData: 0xb5b61e26984a9753cd53161750bd8a5b3fe72a360ce90d61c5c2e54fe53cac8e",
-			"messageByteLength": 197,
-			"digest": "0xd7d8b861df879e5d6a89afd79844decd8888cde3e19910a55b0fb2fed2824069",
-			"signature": "0x31a5afbbba1bebae7f6289347bd48c9b253292c4dbeecd8cd34062927915b8fc1211ddc3e7fed24c523b2da59aa1ee3a2d3744595ae27299d1f087f6991fa8a51c",
-			"signer": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23"
+			"storageKey": "my.app-name_v2/ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
+			"message": "waxdb store\nNamespace: my.app-name_v2\nOwner: ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d\nCounter: 1756290000000\nExpected: any\nData: 0xb5b61e26984a9753cd53161750bd8a5b3fe72a360ce90d61c5c2e54fe53cac8e",
+			"signature": "0x53d3b903fc85d09f619da907fddd30c57322db82b747ad840ca23bcf2a5b02287bd457f506cc7b137bf827164a833caebf21c294dff7ebf74cd0cb70d08c640b"
 		},
 		{
 			"name": "store, expected none",
 			"intent": "store",
 			"inputs": {
 				"namespace": "app.scope-1",
-				"owner": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
+				"owner": "ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
 				"counter": "1",
 				"expected": "none",
 				"payload": "0x7b226669727374223a2270757368227d",
 				"payloadHash": "0x178ec95121351c1b7f999457f9becd6855228d5dbc5e68bc129de82e33937eb7"
 			},
-			"storageKey": "app.scope-1/0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
-			"message": "waxdb store\nNamespace: app.scope-1\nOwner: 0x2c7536e3605d9c16a7a3d7b1898e529396a65c23\nCounter: 1\nExpected: none\nData: 0x178ec95121351c1b7f999457f9becd6855228d5dbc5e68bc129de82e33937eb7",
-			"messageByteLength": 183,
-			"digest": "0x68cf02cf9f285ab08d6d49cfdd66f24c74335666f606203a367a76cca3a41431",
-			"signature": "0x31129580fedf8fc05393f53a86f8d902210571c35401305375b64e24c62627b24aa6319b90a715d7bbb1afccb95cd2fa94892fdb96036f0bfa27d79850a8a8db1c",
-			"signer": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23"
+			"storageKey": "app.scope-1/ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
+			"message": "waxdb store\nNamespace: app.scope-1\nOwner: ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d\nCounter: 1\nExpected: none\nData: 0x178ec95121351c1b7f999457f9becd6855228d5dbc5e68bc129de82e33937eb7",
+			"signature": "0xb64b2413a90485b58e45423862fcf19c6f533a7328c138e3a5d1ebeefefe2a342eafe17b7c0b36c9bf57f9c2a6aba7a5a4d9eae30eb4c8f267c5c5fdde2cb80c"
 		},
 		{
 			"name": "store, expected an exact counter",
 			"intent": "store",
 			"inputs": {
 				"namespace": "app.scope-1",
-				"owner": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
+				"owner": "ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
 				"counter": "1756290000001",
 				"expected": "1756290000000",
 				"payload": "0x636f6e646974696f6e616c",
 				"payloadHash": "0x6929adae851d8522fccccc1cd3059119748cc66eeb8168ce7e5e7c79b98d7d63"
 			},
-			"storageKey": "app.scope-1/0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
-			"message": "waxdb store\nNamespace: app.scope-1\nOwner: 0x2c7536e3605d9c16a7a3d7b1898e529396a65c23\nCounter: 1756290000001\nExpected: 1756290000000\nData: 0x6929adae851d8522fccccc1cd3059119748cc66eeb8168ce7e5e7c79b98d7d63",
-			"messageByteLength": 204,
-			"digest": "0x21073998042def4e95487b88563e1735bb3ea4802235f7512ac31ba8c83d9383",
-			"signature": "0xbf13c410f9d56b35e388afa5555ce6defc3f653cfd855cf720253afee01519ae05ace0a18109da180b2104b31670e805c59dfa3d9f2551fe40ff5866f5da70281c",
-			"signer": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23"
+			"storageKey": "app.scope-1/ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
+			"message": "waxdb store\nNamespace: app.scope-1\nOwner: ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d\nCounter: 1756290000001\nExpected: 1756290000000\nData: 0x6929adae851d8522fccccc1cd3059119748cc66eeb8168ce7e5e7c79b98d7d63",
+			"signature": "0x5e1e00ae5a18c59204d6c33191dcfd68bb5395afee8fc11bb895a05cf044ef026d6330e76854f0cc05c31c7de89779a1fbbaa475f4d4bbd9271b178ea933a90b"
 		},
 		{
 			"name": "store, every byte value",
 			"intent": "store",
 			"inputs": {
 				"namespace": "binary",
-				"owner": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
+				"owner": "ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
 				"counter": "42",
 				"expected": "any",
 				"payload": "0x000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
 				"payloadHash": "0x40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880"
 			},
-			"storageKey": "binary/0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
-			"message": "waxdb store\nNamespace: binary\nOwner: 0x2c7536e3605d9c16a7a3d7b1898e529396a65c23\nCounter: 42\nExpected: any\nData: 0x40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880",
-			"messageByteLength": 178,
-			"digest": "0x8084ab2cd1a7b75c6ee87f6b3a52d439fa2091ea788f85dc677876e3e562032b",
-			"signature": "0x434ea1954ca584fb98a035fc7e7253f12bd85f7dc2fea1b63195df8773f41f83791f02288034eaaafccb76552baa06bab9b1489eeb38c0657cc14d6959b72def1c",
-			"signer": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23"
+			"storageKey": "binary/ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
+			"message": "waxdb store\nNamespace: binary\nOwner: ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d\nCounter: 42\nExpected: any\nData: 0x40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880",
+			"signature": "0x5109ade6255ee9b498a51560374954437f61d177eff665feaa8a8752bf42304c9610ed4a455ec74ee49a74f78a65b71f552f793e6b8ebd41ce8da12c3a989e06"
 		},
 		{
 			"name": "store, namespace using the whole charset",
 			"intent": "store",
 			"inputs": {
 				"namespace": "abcdefghijklmnopqrstuvwxyz0123456789._-",
-				"owner": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
+				"owner": "ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
 				"counter": "7",
 				"expected": "any",
 				"payload": "0x63686172736574",
 				"payloadHash": "0x17a5b90572d13b7c65d12bc79c4a7cfcc4305e61928c1dbc28cb3923b341204d"
 			},
-			"storageKey": "abcdefghijklmnopqrstuvwxyz0123456789._-/0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
-			"message": "waxdb store\nNamespace: abcdefghijklmnopqrstuvwxyz0123456789._-\nOwner: 0x2c7536e3605d9c16a7a3d7b1898e529396a65c23\nCounter: 7\nExpected: any\nData: 0x17a5b90572d13b7c65d12bc79c4a7cfcc4305e61928c1dbc28cb3923b341204d",
-			"messageByteLength": 210,
-			"digest": "0x5dda4a3bd8cb2015066be2b750b1ec8b2fc401c0b322e6cd10f53f3b76b38fda",
-			"signature": "0x0e4f9deb1f6ba86bd2cbcfd5c52608d220def7f073c4d12e475cf7132259a8db1ad39e660784565d882cba13e1e8fd64d8f426d3f5990cdd5e777d0f47ac99601b",
-			"signer": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23"
+			"storageKey": "abcdefghijklmnopqrstuvwxyz0123456789._-/ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
+			"message": "waxdb store\nNamespace: abcdefghijklmnopqrstuvwxyz0123456789._-\nOwner: ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d\nCounter: 7\nExpected: any\nData: 0x17a5b90572d13b7c65d12bc79c4a7cfcc4305e61928c1dbc28cb3923b341204d",
+			"signature": "0xa651f918962788b14c86466817da0d8a93ccfbaa0b0e9c1108f21c5b7df35c3e97ae90fe8bd088f7b1ed0879e14dc30d9dad5c12aca39163a4cb504119a20f0d"
 		},
 		{
 			"name": "delete, minimal",
 			"intent": "delete",
 			"inputs": {
 				"namespace": "app",
-				"owner": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
+				"owner": "ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
 				"counter": "1756290000002",
 				"expected": "any"
 			},
-			"storageKey": "app/0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
-			"message": "waxdb delete\nNamespace: app\nOwner: 0x2c7536e3605d9c16a7a3d7b1898e529396a65c23\nCounter: 1756290000002\nExpected: any",
-			"messageByteLength": 114,
-			"digest": "0x82ea0e30f9262c0878925f376f3aa05992ed60f0cc8a822d772c52211ca361ca",
-			"signature": "0xd2e5aca91134eca2d570f4881d8168eede8e81051745c9068c783abc774dc54d50d80420ad1f42a4611aa8df8d37f009be38bc2e0effa30b17ef0d09961caf5e1b",
-			"signer": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23"
+			"storageKey": "app/ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
+			"message": "waxdb delete\nNamespace: app\nOwner: ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d\nCounter: 1756290000002\nExpected: any",
+			"signature": "0xb299352ffb88eaa3ee6e19d56065da46f1b2e62a4c18e2da7be5a4f0e7760ef1b0ef27af090b9932b2be7261a9ef2067c81cceb7f29e290b67db7022449b5708"
 		},
 		{
 			"name": "delete, expected an exact counter",
 			"intent": "delete",
 			"inputs": {
 				"namespace": "app.scope-1",
-				"owner": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
+				"owner": "ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
 				"counter": "99",
 				"expected": "98"
 			},
-			"storageKey": "app.scope-1/0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
-			"message": "waxdb delete\nNamespace: app.scope-1\nOwner: 0x2c7536e3605d9c16a7a3d7b1898e529396a65c23\nCounter: 99\nExpected: 98",
-			"messageByteLength": 110,
-			"digest": "0x3ffd6e5be6f982bd2339ed90c192f5306948cf3fe0cbe4807d0dd2cda4920b72",
-			"signature": "0x2064a0c72a1e29dd15579029313df301af9e94fbcd74e469f663a86fca8595335968550c3da1225df690142e47d30e2f1d3dfff061db3cb2e878e19511c945561c",
-			"signer": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23"
+			"storageKey": "app.scope-1/ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
+			"message": "waxdb delete\nNamespace: app.scope-1\nOwner: ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d\nCounter: 99\nExpected: 98",
+			"signature": "0xc4680fac6e446c59f3a12288e7d8c4b02c5ba37583116da986a475104337f6bd89eaddda4eb03592202ac1048bcd7fc93fa0b3d69ace8f7fd6d102e3ccbd8701"
 		},
 		{
 			"name": "read token",
 			"intent": "read",
 			"inputs": {
 				"namespace": "app",
-				"owner": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
+				"owner": "ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
 				"expires": "1756290000"
 			},
-			"storageKey": "app/0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
-			"message": "waxdb read\nNamespace: app\nOwner: 0x2c7536e3605d9c16a7a3d7b1898e529396a65c23\nExpires: 1756290000",
-			"messageByteLength": 95,
-			"digest": "0xc50588ec502ed48941cb56203d83825d8430c6b6169277f30af8e6d84171a74c",
-			"signature": "0x79eea16b509a457d1470ddcc9ad235f76bccb5d5d475d0442d3fd876982566893058140820564d16b49228f60d26ced721b2160d21458831a3b9e30c038af3101b",
-			"signer": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23"
+			"storageKey": "app/ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
+			"message": "waxdb read\nNamespace: app\nOwner: ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d\nExpires: 1756290000",
+			"signature": "0x0a4bad2ed9b57d8f8d8a3f8c95384fcd8fd600674a9cfc6c96e5a1c89db9c6b1eec49785796aa1db707f06471b614343b89b1f5a469876147ca3df898853b60a"
 		},
 		{
 			"name": "read token, expires zero",
 			"intent": "read",
 			"inputs": {
 				"namespace": "app",
-				"owner": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
+				"owner": "ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
 				"expires": "0"
 			},
-			"storageKey": "app/0x2c7536e3605d9c16a7a3d7b1898e529396a65c23",
-			"message": "waxdb read\nNamespace: app\nOwner: 0x2c7536e3605d9c16a7a3d7b1898e529396a65c23\nExpires: 0",
-			"messageByteLength": 86,
-			"digest": "0xeb430317bdac525735f30dfb0bb5a84d41e53fbb84b4ebe33cd07d18fc89bab2",
-			"signature": "0x18b60a1bc1ca06c45cf857a97d6f8f704db0503dd2a6ff704575fb4307ca4bd82678934f33542e087f9459ab1dc0756be86428c1ecb1d932064760d742d5a3e41b",
-			"signer": "0x2c7536e3605d9c16a7a3d7b1898e529396a65c23"
+			"storageKey": "app/ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d",
+			"message": "waxdb read\nNamespace: app\nOwner: ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d\nExpires: 0",
+			"signature": "0x9c2540a481e2b02bdb483e517c50d373a5d1fc8600435748e77cd7e44e0cb5d28f4c5d17900540d73e61a14146c380cf1cb18906b1d5e7b59e7b50dd2c5b3900"
+		}
+	],
+	"$refusals": "Requests a server MUST refuse, each a DELETE of its inputs with `signature` as Waxdb-Signature, answered with `expect`. The signature_mismatch ones are well-formed and satisfy the Ed25519 verification equation: only the pre-checks of SPEC.md, \"Digest and verification\", refuse them.",
+	"refusals": [
+		{
+			"name": "S is not below the group order",
+			"reason": "The valid signature of this message with L added to S. [S + L]B = [S]B, so the verification equation still holds and a verifier that does not check S < L accepts a second signature for the same message.",
+			"inputs": {
+				"namespace": "app",
+				"counter": "1756290000003",
+				"expected": "any",
+				"owner": "ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d"
+			},
+			"message": "waxdb delete\nNamespace: app\nOwner: ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d\nCounter: 1756290000003\nExpected: any",
+			"signature": "0x514fc3bf00be1bc8cd6ec91ebf0e7d9a7e687265026011cd77953f73a93a5d884593b6af8ed48605001162cc56f87fcb03e97e6d78893431402f3c40b065fa12",
+			"expect": {
+				"status": 401,
+				"code": "signature_mismatch"
+			}
+		},
+		{
+			"name": "the owner key A is a point of small order",
+			"reason": "The owner is the identity, the point of order 1. [h]A is then the identity whatever the message, so R = [s]B with S = s satisfies the verification equation for every message and no private key exists or is needed. Here s = 1, so R is the base point.",
+			"inputs": {
+				"namespace": "app",
+				"counter": "1756290000003",
+				"expected": "any",
+				"owner": "ed25519-0100000000000000000000000000000000000000000000000000000000000000"
+			},
+			"message": "waxdb delete\nNamespace: app\nOwner: ed25519-0100000000000000000000000000000000000000000000000000000000000000\nCounter: 1756290000003\nExpected: any",
+			"signature": "0x58666666666666666666666666666666666666666666666666666666666666660100000000000000000000000000000000000000000000000000000000000000",
+			"expect": {
+				"status": 401,
+				"code": "signature_mismatch"
+			}
+		},
+		{
+			"name": "the signature point R is a point of small order",
+			"reason": "R is the identity, and S = h * a mod L for the real private scalar a, so [S]B = R + [h]A holds: the key holder made it. Implementations disagree on whether a small-order R is acceptable, so it is refused everywhere.",
+			"inputs": {
+				"namespace": "app",
+				"counter": "1756290000003",
+				"expected": "any",
+				"owner": "ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d"
+			},
+			"message": "waxdb delete\nNamespace: app\nOwner: ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d\nCounter: 1756290000003\nExpected: any",
+			"signature": "0x010000000000000000000000000000000000000000000000000000000000000062de6375c8d5e6b926707647dc20b79b62a8c6417932bfc46bcc6ef16323ab07",
+			"expect": {
+				"status": 401,
+				"code": "signature_mismatch"
+			}
+		},
+		{
+			"name": "the owner is uppercase",
+			"reason": "The same key spelled in uppercase hex, with the signature the lowercase spelling would need. The owner is rejected, never lowercased: a server that normalised it would store this.",
+			"inputs": {
+				"namespace": "app",
+				"counter": "1756290000003",
+				"expected": "any",
+				"owner": "ed25519-80C8C02FD8526709AFF4B62492D9725940EE512C9AD36D49F2DF8E6E0526875D"
+			},
+			"message": "waxdb delete\nNamespace: app\nOwner: ed25519-80C8C02FD8526709AFF4B62492D9725940EE512C9AD36D49F2DF8E6E0526875D\nCounter: 1756290000003\nExpected: any",
+			"signature": "0x514fc3bf00be1bc8cd6ec91ebf0e7d9a7e687265026011cd77953f73a93a5d8858bfc052747174ad29746a2978fea0b603e97e6d78893431402f3c40b065fa02",
+			"expect": {
+				"status": 400,
+				"code": "invalid_owner"
+			}
+		},
+		{
+			"name": "the signature is uppercase",
+			"reason": "The valid signature of this message spelled in uppercase hex. A signature has one encoding, so it is rejected, never lowercased.",
+			"inputs": {
+				"namespace": "app",
+				"counter": "1756290000003",
+				"expected": "any",
+				"owner": "ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d"
+			},
+			"message": "waxdb delete\nNamespace: app\nOwner: ed25519-80c8c02fd8526709aff4b62492d9725940ee512c9ad36d49f2df8e6e0526875d\nCounter: 1756290000003\nExpected: any",
+			"signature": "0x514FC3BF00BE1BC8CD6EC91EBF0E7D9A7E687265026011CD77953F73A93A5D8858BFC052747174AD29746A2978FEA0B603E97E6D78893431402F3C40B065FA02",
+			"expect": {
+				"status": 400,
+				"code": "invalid_signature_format"
+			}
 		}
 	]
 }

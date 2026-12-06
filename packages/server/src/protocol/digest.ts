@@ -1,17 +1,16 @@
 /**
- * The two hashes, and why there are two (SPEC.md, "Digest and verification";
- * DECISIONS.md #17).
- *
- * `keccak256` is forced by EIP-191 and covers the signed message, which is a
- * few hundred bytes whatever the payload. Measured in a Worker that is 8.6 µs,
- * so it is free.
+ * The payload hash, and the hex the wire uses (SPEC.md, "Digest and
+ * verification"; DECISIONS.md #17 and #21).
  *
  * `SHA-256` covers the payload, which is the only thing in the protocol whose
- * cost scales. It is native in Workers, browsers and Node, and keccak is not:
- * 10 MiB costs 5.1 ms one way and 179 ms the other. That 35x is what lets a
- * 10 MiB write fit inside the free plan's 10 ms CPU budget.
+ * cost scales. It is native in Workers, browsers and Node: 10 MiB costs 5.1 ms
+ * in a Worker, which is what lets a 10 MiB write fit inside the free plan's
+ * 10 ms CPU budget.
+ *
+ * It is the only protocol hash. The signed message is not pre-hashed: Ed25519
+ * signs its bytes directly and hashes them internally (see `verify.ts`). The
+ * keccak that EIP-191 once forced on the message left with secp256k1.
  */
-import {keccak_256} from '@noble/hashes/sha3.js';
 
 const encoder = new TextEncoder();
 
@@ -22,6 +21,12 @@ export function toHex(bytes: Uint8Array): string {
 	return out;
 }
 
+/**
+ * Decodes hex, with or without a leading `0x`.
+ *
+ * Validates nothing: every caller has already matched the string against its
+ * field form, which is where a malformed value becomes an error.
+ */
 export function fromHex(hex: string): Uint8Array {
 	const body = hex.startsWith('0x') ? hex.slice(2) : hex;
 	const out = new Uint8Array(body.length / 2);
@@ -31,8 +36,14 @@ export function fromHex(hex: string): Uint8Array {
 	return out;
 }
 
-export function keccak256(bytes: Uint8Array): Uint8Array {
-	return keccak_256(bytes);
+/**
+ * The bytes a signature covers: the UTF-8 encoding of the message.
+ *
+ * Every field's charset is ASCII, so this is one byte per character and the
+ * same bytes in any encoding a client might reach for.
+ */
+export function messageBytes(message: string): Uint8Array {
+	return encoder.encode(message);
 }
 
 /**
@@ -52,25 +63,4 @@ export async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
 
 export async function payloadHash(bytes: Uint8Array): Promise<string> {
 	return toHex(await sha256(bytes));
-}
-
-/**
- * The EIP-191 `personal_sign` digest.
- *
- * ```
- * keccak256(0x19 || "Ethereum Signed Message:\n" || byteLength(message) || message)
- * ```
- *
- * **The length prefix counts BYTES, not characters.** Every field's charset
- * excludes non-ASCII, so today the two coincide, which is exactly why getting
- * this wrong would go unnoticed until the day a charset changes. It is computed
- * from the encoded length here so the invariant survives that day.
- */
-export function eip191Digest(message: string): Uint8Array {
-	const body = encoder.encode(message);
-	const prefix = encoder.encode(`\x19Ethereum Signed Message:\n${body.length}`);
-	const preimage = new Uint8Array(prefix.length + body.length);
-	preimage.set(prefix, 0);
-	preimage.set(body, prefix.length);
-	return keccak256(preimage);
 }

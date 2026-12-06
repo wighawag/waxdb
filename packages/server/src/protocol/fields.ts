@@ -8,17 +8,18 @@
  * unexplained `invalid signature`. Any gap between what a client signed and
  * what the server verified is a bug generator, so there is no gap.
  *
- * The single exception is `owner`, which may arrive in any case in a URL and is
- * lowercased before use. That is not a normalisation of the signed message: the
- * message always uses the lowercase form, so a client that signs a checksummed
- * spelling fails verification rather than writing something it did not intend.
+ * There is no exception. The predecessor lowercased the owner it found in a
+ * URL, to accommodate checksummed ethereum addresses; a public key has no
+ * checksummed form, so an uppercase owner is `invalid_owner` like any other
+ * non-canonical value (DECISIONS.md #21).
  */
 
 /**
  * `[a-z0-9._-]{1,255}`, never `.` or `..`, never leading `.`.
  *
  * Narrow on purpose, and every restriction pays for something (SPEC.md):
- * ASCII so the EIP-191 byte-length trap cannot occur, no `/` so the storage key
+ * ASCII so the signed message is the same bytes in every encoding, no `/` so
+ * the storage key
  * splits into exactly two segments, lowercase so a case-insensitive filesystem
  * cannot merge two records the server thinks are distinct, no `:` because that
  * is illegal in Windows filenames, and never `.`/`..`/leading `.` because those
@@ -41,24 +42,57 @@ export function isValidNamespace(value: string): boolean {
 	return true;
 }
 
-/** `0x` + 40 lowercase hex, the form used in the signed message and the key */
-const OWNER_CANONICAL = /^0x[0-9a-f]{40}$/;
-/** what a URL may carry, before lowercasing */
-const OWNER_ANY_CASE = /^0x[0-9a-fA-F]{40}$/;
+/**
+ * `ed25519-` + 64 lowercase hex: the algorithm tag, then the raw 32-byte public
+ * key. The one form, in the URL, in the signed message and in the storage key.
+ *
+ * The tag is part of the owner, so two keys of different algorithms can never
+ * name the same record and a signature is never verified under an algorithm
+ * its signer did not choose. `ed25519` is the only tag today, and a new one is
+ * a new alternative here plus a branch in `verify.ts`.
+ *
+ * This is syntax only. A key that is well-formed hex but is not a usable
+ * Ed25519 key (a non-canonical encoding, a small-order point) passes here and
+ * fails verification, so it answers `signature_mismatch`, never
+ * `invalid_owner`: nothing can ever be written under it.
+ */
+const OWNER = /^ed25519-[0-9a-f]{64}$/;
 
 export function isCanonicalOwner(value: string): boolean {
-	return OWNER_CANONICAL.test(value);
+	return OWNER.test(value);
 }
 
+export type OwnerKey = {
+	/** the algorithm tag, the part of the owner before the first `-` */
+	algorithm: 'ed25519';
+	/** the raw public key the tag is followed by. 32 bytes for `ed25519` */
+	publicKey: Uint8Array;
+};
+
 /**
- * Accepts either case and returns the lowercase form, or null.
+ * Splits a canonical owner into its algorithm and key, or null.
  *
- * Only for the URL path. Everything downstream, the message and the storage
- * key, uses what this returns.
+ * Rejects, never normalises: an uppercase spelling, an unknown tag and a key of
+ * the wrong length are all null, and the caller answers `invalid_owner`.
  */
-export function normaliseOwnerFromUrl(value: string): string | null {
-	if (!OWNER_ANY_CASE.test(value)) return null;
-	return value.toLowerCase();
+export function parseOwner(value: string): OwnerKey | null {
+	if (!OWNER.test(value)) return null;
+	const hex = value.slice('ed25519-'.length);
+	const publicKey = new Uint8Array(32);
+	for (let i = 0; i < 32; i++) {
+		publicKey[i] = parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+	}
+	return {algorithm: 'ed25519', publicKey};
+}
+
+/** The owner a raw 32-byte Ed25519 public key names */
+export function ed25519Owner(publicKey: Uint8Array): string {
+	if (publicKey.length !== 32) {
+		throw new Error('an Ed25519 public key is 32 bytes');
+	}
+	let out = 'ed25519-';
+	for (const b of publicKey) out += b.toString(16).padStart(2, '0');
+	return out;
 }
 
 /** `0` or `[1-9][0-9]*`. No leading zeros, no hex, no exponent, no sign */
@@ -86,14 +120,14 @@ export function isValidDataHash(value: string): boolean {
 }
 
 /**
- * `0x` + 130 hex, either case.
+ * `0x` + 128 **lowercase** hex, the 64-byte Ed25519 signature.
  *
- * SPEC.md says "130 hex characters" here where it says "64 lowercase hex" for
- * the payload hash, and the difference is taken as deliberate. The signature is
- * not part of the signed message, so its case cannot change what was signed,
- * and the record keeps whichever form was submitted.
+ * Lowercase only, like every other field. The signature is not part of the
+ * signed message, so its case could not change what was signed, but it is
+ * stored and handed back verbatim, and with the `S < L` rule a signature has
+ * exactly one encoding. Accepting two spellings of it would undo that.
  */
-const SIGNATURE = /^0x[0-9a-fA-F]{130}$/;
+const SIGNATURE = /^0x[0-9a-f]{128}$/;
 
 export function isValidSignatureFormat(value: string): boolean {
 	return SIGNATURE.test(value);

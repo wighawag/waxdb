@@ -11,11 +11,30 @@
  * with its own. A round trip passing here means two independent codebases
  * agree, which is the only kind of agreement worth asserting.
  */
-import {Wallet} from '@ethersproject/wallet';
+import {ed25519} from '@noble/curves/ed25519.js';
 import {beforeEach, describe, expect, it} from 'vitest';
 import {createServer, type Env, type Meta, type Storage} from '@waxdb/server';
 import {WaxdbClient} from '../src/client.js';
 import {WaxdbError} from '../src/errors.js';
+import type {Signer} from '../src/types.js';
+
+/**
+ * What an application supplies: a public key and a way to sign bytes.
+ *
+ * `@noble/curves` here, and the server verifies with WebCrypto, so a round trip
+ * also crosses two Ed25519 implementations.
+ */
+function randomSigner(): Signer {
+	const seed = ed25519.utils.randomSecretKey();
+	return {
+		publicKey: ed25519.getPublicKey(seed),
+		sign: (message) => ed25519.sign(message, seed),
+	};
+}
+
+function ownerOf(signer: Signer): string {
+	return `ed25519-${Buffer.from(signer.publicKey).toString('hex')}`;
+}
 
 class MemoryStorage implements Storage {
 	readonly records = new Map<string, {payload: Uint8Array; meta: Meta}>();
@@ -57,13 +76,13 @@ function stand(options: {publicReads?: boolean} = {}) {
 const bytes = (s: string) => new TextEncoder().encode(s);
 const text = (b: Uint8Array) => new TextDecoder().decode(b);
 
-let wallet: Wallet;
+let signer: Signer;
 let namespace: string;
 let counter = 0;
 const next = () => String(++counter + 1_000_000);
 
 beforeEach(() => {
-	wallet = Wallet.createRandom();
+	signer = randomSigner();
 	namespace = 'client.test';
 });
 
@@ -74,7 +93,7 @@ function client(
 	return new WaxdbClient({
 		endpoint: 'http://localhost',
 		namespace,
-		signer: wallet,
+		signer,
 		authenticatedReads: options.authenticatedReads,
 		fetch: fetchImpl,
 	});
@@ -109,8 +128,34 @@ describe('round trip', () => {
 		expect(read.payload.byteLength).toBe(0);
 	});
 
-	it('derives the owner from the signer', async () => {
-		expect(await client().owner()).toBe(wallet.address.toLowerCase());
+	it("derives the owner from the signer's public key", () => {
+		const owner = client().owner();
+		expect(owner).toBe(ownerOf(signer));
+		expect(owner).toMatch(/^ed25519-[0-9a-f]{64}$/);
+	});
+
+	it('stores the signature as 64 bytes of lowercase hex', async () => {
+		const c = client();
+		await c.put(bytes('signed'), {counter: next()});
+		const meta = await c.head();
+		if (!meta.found) throw new Error('expected metadata');
+		expect(meta.signature).toMatch(/^0x[0-9a-f]{128}$/);
+	});
+
+	/** a signer is free to be asynchronous, as WebCrypto is */
+	it('accepts a signer that signs asynchronously', async () => {
+		const {fetchImpl} = stand();
+		const c = new WaxdbClient({
+			endpoint: 'http://localhost',
+			namespace,
+			signer: {
+				publicKey: signer.publicKey,
+				sign: async (message) => signer.sign(message),
+			},
+			fetch: fetchImpl,
+		});
+		expect((await c.put(bytes('async'), {counter: next()})).ok).toBe(true);
+		expect((await c.get()).found).toBe(true);
 	});
 });
 
@@ -229,7 +274,7 @@ describe('read authentication', () => {
 
 	it('cannot read another owner, which is indistinguishable from absence', async () => {
 		const {fetchImpl} = stand();
-		const owner = Wallet.createRandom();
+		const owner = randomSigner();
 		const writer = new WaxdbClient({
 			endpoint: 'http://localhost',
 			namespace,
@@ -241,8 +286,8 @@ describe('read authentication', () => {
 		const stranger = new WaxdbClient({
 			endpoint: 'http://localhost',
 			namespace,
-			signer: Wallet.createRandom(),
-			owner: owner.address,
+			signer: randomSigner(),
+			owner: ownerOf(owner),
 			fetch: fetchImpl,
 		});
 		// a token signed by the wrong key answers exactly what absence answers
@@ -254,7 +299,7 @@ describe('read authentication', () => {
 		const c = new WaxdbClient({
 			endpoint: 'http://localhost',
 			namespace,
-			signer: wallet,
+			signer,
 			authenticatedReads: false,
 			fetch: fetchImpl,
 		});
@@ -272,9 +317,67 @@ describe('client-side validation', () => {
 				new WaxdbClient({
 					endpoint: 'http://localhost',
 					namespace: '..',
-					signer: wallet,
+					signer,
 				}),
 		).toThrow(WaxdbError);
+	});
+
+	/**
+	 * The server rejects an uppercase owner rather than lowercasing it, so the
+	 * client must not lowercase it either: it would then sign for an owner the
+	 * caller did not name.
+	 */
+	it('rejects an owner that is not canonical, at construction', () => {
+		for (const owner of [
+			ownerOf(signer).toUpperCase(),
+			`ed25519-${ownerOf(signer).slice(8).toUpperCase()}`,
+			ownerOf(signer).slice(8), // no algorithm tag
+			`0x${'ab'.repeat(20)}`, // an ethereum address
+		]) {
+			expect(
+				() =>
+					new WaxdbClient({
+						endpoint: 'http://localhost',
+						namespace,
+						signer,
+						owner,
+					}),
+				owner,
+			).toThrow(/not a valid owner/);
+		}
+	});
+
+	it('rejects a signer whose public key is not 32 bytes', () => {
+		expect(
+			() =>
+				new WaxdbClient({
+					endpoint: 'http://localhost',
+					namespace,
+					signer: {publicKey: new Uint8Array(33), sign: signer.sign},
+				}),
+		).toThrow(/32-byte Ed25519 public key/);
+	});
+
+	/**
+	 * Caught locally: the server could only answer invalid_signature_format,
+	 * which would not say that the signer is what is wrong.
+	 */
+	it('rejects a signature that is not 64 bytes before sending it', async () => {
+		let requests = 0;
+		const c = new WaxdbClient({
+			endpoint: 'http://localhost',
+			namespace,
+			// a secp256k1-shaped signature, from a signer of the wrong kind
+			signer: {publicKey: signer.publicKey, sign: () => new Uint8Array(65)},
+			fetch: async () => {
+				requests++;
+				return new Response(null, {status: 500});
+			},
+		});
+		await expect(c.put(bytes('x'), {counter: '10'})).rejects.toMatchObject({
+			code: 'invalid_signature_format',
+		});
+		expect(requests).toBe(0);
 	});
 
 	/**
@@ -304,8 +407,8 @@ describe('errors that cannot be converged from are thrown', () => {
 			endpoint: 'http://localhost',
 			namespace,
 			// signs with one key while claiming another owner
-			signer: Wallet.createRandom(),
-			owner: Wallet.createRandom().address,
+			signer: randomSigner(),
+			owner: ownerOf(randomSigner()),
 			fetch: fetchImpl,
 		});
 		await expect(c.put(bytes('x'), {counter: '10'})).rejects.toMatchObject({

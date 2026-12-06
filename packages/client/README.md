@@ -1,6 +1,6 @@
 # @waxdb/client
 
-The client for [waxdb](../../README.md): an authenticated key-value store for ethereum addresses.
+The client for [waxdb](../../README.md): a key-value store where the owner of a record is an Ed25519 public key, and only the holder of that key can write it.
 
 **MIT, unlike the rest of this repository, which is AGPL-3.0-only.** A client library that cannot be embedded freely is not much of a client library. See [DECISIONS.md #20](../../DECISIONS.md).
 
@@ -12,13 +12,14 @@ npm i @waxdb/client
 
 ```ts
 import {WaxdbClient} from '@waxdb/client';
-import {Wallet} from 'ethers';
 
 const client = new WaxdbClient({
 	endpoint: 'https://waxdb.example.workers.dev',
 	namespace: 'my.app',
-	signer: wallet, // anything with signMessage(string)
+	signer, // an Ed25519 key your app holds, see below
 });
+
+client.owner(); // 'ed25519-…', the public key the record is stored under
 
 await client.put(new TextEncoder().encode('hello'));
 
@@ -28,7 +29,49 @@ if (read.found && !read.notModified) {
 }
 ```
 
-The signer is anything exposing `signMessage(message: string)`. An ethers `Wallet` or `Signer` works as-is, and so does a local key or a session key. Nothing here needs a wallet prompt: a write happens on every debounced sync, so the signer is expected to be a key the app holds.
+## The signer
+
+The signer is an Ed25519 key, and **you supply it**. It has two members:
+
+```ts
+type Signer = {
+	/** the raw 32-byte Ed25519 public key */
+	publicKey: Uint8Array;
+	/** pure Ed25519 (RFC 8032) over these bytes, returning the 64-byte signature */
+	sign(message: Uint8Array): Uint8Array | Promise<Uint8Array>;
+};
+```
+
+The public key is the owner: records are stored under `ed25519-` followed by its 64 lowercase hex characters, and `client.owner()` returns that string. `sign` receives the bytes of a waxdb message, a few hundred of them, and must sign them as they are: no prefix, no pre-hash, not Ed25519ph.
+
+This package ships no Ed25519 of its own, which is what lets it have no runtime dependencies. Use whichever implementation your app already has. With [`@noble/curves`](https://github.com/paulmillr/noble-curves):
+
+```ts
+import {ed25519} from '@noble/curves/ed25519.js';
+
+const signer = {
+	publicKey: ed25519.getPublicKey(seed),
+	sign: (message: Uint8Array) => ed25519.sign(message, seed),
+};
+```
+
+With [`delegated-identity`](https://github.com/wighawag/delegated-identity), which is what the server verifies with and uses WebCrypto where the runtime has Ed25519:
+
+```ts
+import {ed25519PublicKey, ed25519Sign} from 'delegated-identity/ed25519';
+
+const signer = {
+	publicKey: ed25519PublicKey(seed),
+	sign: (message: Uint8Array) => ed25519Sign(message, seed),
+};
+```
+
+`seed` is the 32-byte private key. Two rules for where it comes from, both from [SPEC.md](../../SPEC.md#keys):
+
+- **It is a key the app holds, never a wallet.** A write happens on every debounced sync, so nothing here may prompt. A wallet can be the root the seed is derived from, which is how every device of one user ends up with the same key and so the same record, but an ethers `Wallet` is not a signer and an ethereum address is not an owner.
+- **Derive it for waxdb alone**, under its own label, for example HKDF-SHA256 of your app's origin entropy with a waxdb-specific info string. Do not reuse a key that signs for another service. And note that changing the derivation changes the owner, which starts from an empty record.
+
+Ed25519 is deterministic, so a conforming signer produces exactly the signatures pinned in [`vectors.json`](../../vectors.json). If yours does not, the server will answer `signature_mismatch`, and that file is the quickest way to find out which side is wrong.
 
 ## The shapes are the point
 

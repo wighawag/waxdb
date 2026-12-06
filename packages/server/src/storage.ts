@@ -17,8 +17,8 @@
  * `dataHash` is the SHA-256 of the payload, as signed on the `Data:` line. It
  * is stored rather than recomputed because both paths that need it forbid
  * recomputing it: a read streams and is never hashed, and `head` must never
- * touch the payload at all. It is also not derivable from what else is here,
- * since a signature yields a public key given a digest and never the reverse.
+ * touch the payload at all. It is also not derivable from what else is here:
+ * a signature can be checked against a hash, never turned back into one.
  * Storing it is what makes a key-and-metadata listing genuinely describe a
  * record: without it the stored signature cannot be checked without
  * transferring the payload.
@@ -31,7 +31,7 @@
 export type Meta = {
 	/** canonical decimal, no leading zeros */
 	counter: string;
-	/** `0x` + 130 hex, exactly as the client submitted it */
+	/** `0x` + 128 lowercase hex, the 64-byte Ed25519 signature as submitted */
 	signature: string;
 	deleted: boolean;
 	/** `0x` + 64 lowercase hex. Absent on a tombstone, present otherwise */

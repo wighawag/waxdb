@@ -1,6 +1,7 @@
 /**
  * The protocol layer: field forms, the storage key, the signed message, the
- * digest and recovery. No HTTP, no storage, no platform API.
+ * payload hash and signature verification. No HTTP, no storage, no platform
+ * API.
  *
  * Exported from the package because a client implementation needs exactly
  * these pieces, and a client that re-implements them is a client that can drift

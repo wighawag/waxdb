@@ -7,9 +7,13 @@
  *
  * Because `/` appears in no field's charset, the key is exactly two
  * `/`-separated segments and decomposes uniquely. Maximum length is
- * 256 + 1 + 42 = 299 bytes, inside Cloudflare KV's 512-byte limit, and every
+ * 255 + 1 + 72 = 328 bytes, inside Cloudflare KV's 512-byte limit, and every
  * segment is lowercase, which is what lets a file-backed store use it as a path
  * without a case-insensitive filesystem merging two distinct records.
+ *
+ * The owner is the public key itself, so a key-and-metadata listing is enough
+ * to verify every stored signature with no payload and no other lookup
+ * (DECISIONS.md #21).
  */
 import {isCanonicalOwner, isValidNamespace} from './fields.js';
 

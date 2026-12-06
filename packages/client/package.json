@@ -1,7 +1,7 @@
 {
 	"name": "@waxdb/client",
 	"version": "0.1.0",
-	"description": "MIT client for waxdb: an authenticated key-value store for ethereum addresses",
+	"description": "MIT client for waxdb: a key-value store authenticated by Ed25519 signatures",
 	"license": "MIT",
 	"repository": {
 		"type": "git",
@@ -26,7 +26,7 @@
 	],
 	"sideEffects": false,
 	"devDependencies": {
-		"@ethersproject/wallet": "^5.8.0",
+		"@noble/curves": "^2.3.0",
 		"@types/node": "^22.13.10",
 		"as-soon": "^0.0.11",
 		"prettier": "^3.4.2",

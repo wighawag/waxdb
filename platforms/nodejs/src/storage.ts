@@ -92,7 +92,7 @@ class MemoryBackend implements LocalStorage {
  * charset, and this backend is the reason that charset is what it is: `:` is
  * illegal in Windows filenames, `.` and `..` are traversal, and a case
  * sensitive key space on a case-insensitive filesystem would silently merge two
- * records the server thinks are distinct. The owner is a fixed `0x` + 40 hex,
+ * records the server thinks are distinct. The owner is a fixed `ed25519-` + 64 hex,
  * so `<owner>.json` can never collide with another owner's payload file.
  */
 class DirectoryBackend implements LocalStorage {

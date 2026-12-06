@@ -4,9 +4,9 @@
 
 # waxdb
 
-An authenticated key-value store for ethereum addresses. Only the holder of the key can write a record, and unless the deployment opens reads up, only that same holder can read it.
+An authenticated key-value store where the owner of a record is a public key. Only the holder of the key can write a record, and unless the deployment opens reads up, only that same holder can read it.
 
-A record is an opaque **payload of bytes** plus the secp256k1 signature that authorises it, stored under `(namespace, owner)`. A counter that must increase stops an old write being replayed. Reads need a short-lived token signed by the owner, unless the deployment is configured for public reads. The payload is never interpreted by the server, and in practice it is compressed ciphertext, so the host cannot read it either.
+A record is an opaque **payload of bytes** plus the Ed25519 signature that authorises it, stored under `(namespace, owner)`. The owner is the public key itself, tagged with its algorithm: `ed25519-` and 64 hex characters. It is a key the application holds, not a wallet and not an ethereum address, and no account or chain takes part in any check (DECISIONS.md #21). A counter that must increase stops an old write being replayed. Reads need a short-lived token signed by the owner, unless the deployment is configured for public reads. The payload is never interpreted by the server, and in practice it is compressed ciphertext, so the host cannot read it either.
 
 **The device is the source of truth and waxdb is a cache.** A record cannot be recovered, migrated or re-signed by the server, because only the key holder can sign. Clients are expected to hold their own copy and treat a read as input to a merge rather than as an authority, which is what makes losing the server copy a re-push rather than a loss.
 
@@ -30,7 +30,7 @@ packages/
 platforms/
   cf-worker/         Cloudflare Workers: Storage -> KV
   nodejs/            CLI: Storage -> a local store
-bench/               what hashing costs in a Worker (DECISIONS.md #17)
+bench/               what hashing and verifying cost in a Worker (DECISIONS.md #17, #21)
 ```
 
 The core never touches a platform API. It receives `getStorage` and `getEnv` callbacks and each platform supplies its own, which is what lets the same code, and the same tests, run on Workers and on Node.
@@ -54,10 +54,10 @@ pnpm build
 pnpm run deploy    # note the `run`: `pnpm deploy` is a pnpm builtin
 
 pnpm --filter @waxdb/server run vectors   # regenerate vectors.json
-cd bench && npm install && ./run.sh      # re-measure the hash decision
+cd bench && npm install && ./run.sh      # re-measure hashing and verification
 ```
 
-[`vectors.json`](vectors.json) pins `(inputs -> message -> digest)` for every intent. It is what stops a client and the server drifting apart silently, since a change to the encoding that does not update it surfaces only as `signature_mismatch` in production.
+[`vectors.json`](vectors.json) pins `(private key -> owner)` and `(inputs -> message -> signature)` for every intent, and the requests a server must refuse. It is what stops a client and the server drifting apart silently, since a change to the encoding that does not update it surfaces only as `signature_mismatch` in production.
 
 ## The predecessor
 
@@ -70,12 +70,15 @@ npm i @waxdb/client
 ```
 
 ```ts
-const client = new WaxdbClient({endpoint, namespace: 'my.app', signer: wallet});
+// an Ed25519 key your app holds: its raw public key, and a way to sign bytes
+const signer = {publicKey, sign: (message) => ed25519.sign(message, seed)};
+
+const client = new WaxdbClient({endpoint, namespace: 'my.app', signer});
 await client.put(bytes);
 const read = await client.get();
 ```
 
-See [packages/client](packages/client/README.md). It carries its own implementation of the wire format rather than importing the server's, and `vectors.json` is what holds the two to the same answer.
+See [packages/client](packages/client/README.md) for what a signer is and how to make one. It carries its own implementation of the wire format rather than importing the server's, and `vectors.json` is what holds the two to the same answer.
 
 ## Releasing
 

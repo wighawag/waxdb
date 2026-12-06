@@ -9,6 +9,7 @@
 import {describe, expect, it} from 'vitest';
 import {
 	compareCounters,
+	ed25519Owner,
 	isCanonicalCounter,
 	isCanonicalOwner,
 	isValidDataHash,
@@ -16,9 +17,10 @@ import {
 	isValidNamespace,
 	isValidSignatureFormat,
 	isValidStorageKey,
-	normaliseOwnerFromUrl,
+	parseOwner,
 	parseStorageKey,
 	storageKey,
+	verifySignature,
 } from '../src/protocol/index.js';
 
 describe('namespace', () => {
@@ -68,33 +70,75 @@ describe('namespace', () => {
 });
 
 describe('owner', () => {
-	const lower = `0x${'ab'.repeat(20)}`;
+	const lower = `ed25519-${'ab'.repeat(32)}`;
+	const upper = `ed25519-${'AB'.repeat(32)}`;
 
-	it('accepts only the lowercase form as canonical', () => {
+	it('is an algorithm tag and 32 bytes of lowercase hex', () => {
 		expect(isCanonicalOwner(lower)).toBe(true);
-		expect(isCanonicalOwner(lower.toUpperCase().replace('0X', '0x'))).toBe(
-			false,
-		);
+		expect(lower.length).toBe(72);
 	});
 
-	it('lowercases what a URL carries', () => {
-		expect(
-			normaliseOwnerFromUrl('0xAbCdEf0123456789AbCdEf0123456789AbCdEf01'),
-		).toBe('0xabcdef0123456789abcdef0123456789abcdef01');
+	/**
+	 * DECISIONS.md #21. The predecessor lowercased a URL owner to accommodate
+	 * checksummed ethereum addresses. A public key has no checksummed form, so
+	 * there is nothing to accommodate and the general rule applies.
+	 */
+	it('rejects an uppercase spelling rather than lowercasing it', () => {
+		expect(isCanonicalOwner(upper)).toBe(false);
+		expect(parseOwner(upper)).toBeNull();
+		expect(isCanonicalOwner(`ED25519-${'ab'.repeat(32)}`)).toBe(false);
+		expect(isCanonicalOwner(`Ed25519-${'ab'.repeat(32)}`)).toBe(false);
 	});
 
-	it('rejects anything that is not 20 bytes of hex', () => {
+	it('rejects anything that is not a known tag and a 32-byte key', () => {
 		for (const value of [
 			'',
-			'0x',
-			'0x1234',
-			'ab'.repeat(20), // no 0x
-			`0x${'ab'.repeat(21)}`,
-			`0x${'zz'.repeat(20)}`,
-			`0X${'ab'.repeat(20)}`,
+			'ed25519-',
+			'ed25519-1234',
+			'ab'.repeat(32), // no tag
+			`0x${'ab'.repeat(32)}`, // the wrong tag
+			`0x${'ab'.repeat(20)}`, // an ethereum address, the predecessor's owner
+			`ed25519-${'ab'.repeat(31)}`,
+			`ed25519-${'ab'.repeat(33)}`,
+			`ed25519-${'zz'.repeat(32)}`,
+			`ed25519-0x${'ab'.repeat(31)}`,
+			`ed25519_${'ab'.repeat(32)}`,
+			`ed25519:${'ab'.repeat(32)}`,
+			`ed448-${'ab'.repeat(32)}`, // an algorithm nobody verifies
+			`secp256k1-${'ab'.repeat(33)}`,
+			` ${lower}`,
+			`${lower}\n`,
 		]) {
-			expect(normaliseOwnerFromUrl(value), JSON.stringify(value)).toBeNull();
+			expect(isCanonicalOwner(value), JSON.stringify(value)).toBe(false);
+			expect(parseOwner(value), JSON.stringify(value)).toBeNull();
 		}
+	});
+
+	it('parses into its algorithm and raw key, and back', () => {
+		const publicKey = new Uint8Array(32);
+		for (let i = 0; i < 32; i++) publicKey[i] = i * 8 + 1;
+
+		const owner = ed25519Owner(publicKey);
+		expect(isCanonicalOwner(owner)).toBe(true);
+		expect(parseOwner(owner)).toEqual({algorithm: 'ed25519', publicKey});
+	});
+
+	it('will not name an owner from a key of the wrong length', () => {
+		expect(() => ed25519Owner(new Uint8Array(31))).toThrow();
+		expect(() => ed25519Owner(new Uint8Array(33))).toThrow();
+	});
+
+	/**
+	 * The field form is syntax. A key that is well-formed hex but unusable is
+	 * not `invalid_owner`: it simply never verifies anything, so nothing can be
+	 * written under it. `vectors.json` pins the small-order case.
+	 */
+	it('accepts as syntax a key that can never verify', async () => {
+		const nonCanonical = `ed25519-${'ff'.repeat(32)}`; // y above the field prime
+		expect(isCanonicalOwner(nonCanonical)).toBe(true);
+		expect(
+			await verifySignature('anything', `0x${'00'.repeat(64)}`, nonCanonical),
+		).toBe(false);
 	});
 });
 
@@ -168,20 +212,48 @@ describe('hashes and signatures', () => {
 	});
 
 	/**
-	 * SPEC.md spells out "lowercase" for the payload hash and not for the
-	 * signature, which is read as deliberate: a signature is not part of the
-	 * signed message, so its case cannot change what was signed.
+	 * 64 bytes, lowercase. The signature is stored and handed back verbatim, and
+	 * with the `S < L` rule it has exactly one encoding; a second spelling of
+	 * the same bytes would undo that.
 	 */
-	it('accepts a signature in either case', () => {
-		expect(isValidSignatureFormat(`0x${'ab'.repeat(65)}`)).toBe(true);
-		expect(isValidSignatureFormat(`0x${'AB'.repeat(65)}`)).toBe(true);
-		expect(isValidSignatureFormat(`0x${'ab'.repeat(64)}`)).toBe(false);
-		expect(isValidSignatureFormat(`0x${'ab'.repeat(66)}`)).toBe(false);
+	it('requires a 64-byte lowercase signature', () => {
+		expect(isValidSignatureFormat(`0x${'ab'.repeat(64)}`)).toBe(true);
+		expect(isValidSignatureFormat(`0x${'AB'.repeat(64)}`)).toBe(false);
+		expect(isValidSignatureFormat(`0x${'ab'.repeat(63)}`)).toBe(false);
+		// the predecessor's 65-byte secp256k1 signature
+		expect(isValidSignatureFormat(`0x${'ab'.repeat(65)}`)).toBe(false);
+		expect(isValidSignatureFormat('ab'.repeat(64))).toBe(false);
+		expect(isValidSignatureFormat('')).toBe(false);
+	});
+});
+
+describe('verification never throws', () => {
+	const owner = `ed25519-${'ab'.repeat(32)}`;
+
+	/**
+	 * Anything past the field forms is a mismatch, never an exception: an
+	 * exception would become a 500 and tell a prober something a 401 does not.
+	 */
+	it('answers false for input it cannot use', async () => {
+		for (const [signature, key] of [
+			[`0x${'00'.repeat(64)}`, owner],
+			[`0x${'ff'.repeat(64)}`, owner],
+			[`0x${'11'.repeat(64)}`, owner],
+			['0xdeadbeef', owner], // not a signature at all
+			[`0x${'AB'.repeat(64)}`, owner], // uppercase
+			[`0x${'11'.repeat(64)}`, 'not-an-owner'],
+			[`0x${'11'.repeat(64)}`, `0x${'ab'.repeat(20)}`],
+		] as [string, string][]) {
+			expect(
+				await verifySignature('waxdb store', signature, key),
+				JSON.stringify([signature, key]),
+			).toBe(false);
+		}
 	});
 });
 
 describe('storage key', () => {
-	const owner = `0x${'ab'.repeat(20)}`;
+	const owner = `ed25519-${'ab'.repeat(32)}`;
 
 	it('is exactly two segments and round trips', () => {
 		const key = storageKey('my.app-name_v2', owner);
@@ -194,7 +266,7 @@ describe('storage key', () => {
 
 	it('stays inside the platform key limit at its longest', () => {
 		const key = storageKey('a'.repeat(255), owner);
-		expect(key.length).toBe(255 + 1 + 42);
+		expect(key.length).toBe(255 + 1 + 72);
 		expect(key.length).toBeLessThanOrEqual(512);
 	});
 
@@ -204,12 +276,13 @@ describe('storage key', () => {
 			'no-separator',
 			`/${owner}`, // empty namespace
 			`app/${owner}/extra`,
-			`app/0xnothex${'0'.repeat(34)}`,
+			`app/ed25519-nothex${'0'.repeat(58)}`,
+			`app/0x${'ab'.repeat(20)}`, // the predecessor's owner
 			`../${owner}`,
 			`./${owner}`,
 			`.hidden/${owner}`,
 			`App/${owner}`,
-			`app/${owner.toUpperCase().replace('0X', '0x')}`,
+			`app/ed25519-${'AB'.repeat(32)}`,
 		]) {
 			expect(isValidStorageKey(key), JSON.stringify(key)).toBe(false);
 		}

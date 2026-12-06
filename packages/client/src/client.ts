@@ -4,9 +4,12 @@ import {
 	isCanonicalCounter,
 	isValidExpected,
 	isValidNamespace,
-	normaliseOwner,
+	isValidOwner,
+	messageBytes,
+	ownerFromPublicKey,
 	payloadHash as defaultSha256,
 	readMessage,
+	signatureToHex,
 	storeMessage,
 } from './protocol.js';
 import type {
@@ -21,8 +24,14 @@ export type WaxdbClientOptions = {
 	/** base URL of the deployment, e.g. `https://waxdb.example.workers.dev` */
 	endpoint: string;
 	namespace: string;
+	/** the Ed25519 key that signs every write and read token. The app's own */
 	signer: Signer;
-	/** defaults to the signer's address */
+	/**
+	 * The record's owner, `ed25519-` + 64 lowercase hex. Defaults to the
+	 * signer's own public key. Naming another owner only makes sense for
+	 * reading from a `PUBLIC_READS` deployment: only the owner's own key can
+	 * write a record or mint a read token for it.
+	 */
 	owner?: string;
 	/**
 	 * Whether to mint a read token per read. Defaults to true, matching the
@@ -59,8 +68,7 @@ export class WaxdbClient {
 	private readonly retryBaseMs: number;
 	private readonly doFetch: typeof globalThis.fetch;
 	private readonly sha256: (payload: Uint8Array) => Promise<string>;
-	private ownerPromise: Promise<string> | undefined;
-	private readonly explicitOwner: string | undefined;
+	private readonly ownerId: string;
 
 	constructor(options: WaxdbClientOptions) {
 		if (!isValidNamespace(options.namespace)) {
@@ -81,52 +89,46 @@ export class WaxdbClient {
 		this.retryBaseMs = options.retry?.baseDelayMs ?? DEFAULT_RETRY_BASE_MS;
 		this.doFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
 		this.sha256 = options.sha256 ?? defaultSha256;
-		this.explicitOwner = options.owner;
+		this.ownerId = resolveOwner(options);
 	}
 
-	/** the address whose key authorises writes, lowercase */
-	async owner(): Promise<string> {
-		if (!this.ownerPromise) this.ownerPromise = this.resolveOwner();
-		return this.ownerPromise;
+	/**
+	 * The record's owner: the public key that authorises writes, tagged with
+	 * its algorithm, `ed25519-` + 64 lowercase hex.
+	 */
+	owner(): string {
+		return this.ownerId;
 	}
 
-	private async resolveOwner(): Promise<string> {
-		const raw =
-			this.explicitOwner ??
-			this.signer.address ??
-			(this.signer.getAddress ? await this.signer.getAddress() : undefined);
-		if (raw === undefined) {
+	private path(): string {
+		return `${this.endpoint}/records/${this.namespace}/${this.ownerId}`;
+	}
+
+	/** signs the UTF-8 bytes of a message, as the wire carries a signature */
+	private async sign(message: string): Promise<string> {
+		const signature = await this.signer.sign(messageBytes(message));
+		// a length check rather than `instanceof`, which fails across realms
+		if (signature?.length !== 64) {
+			// caught here rather than at the server, which could only answer
+			// invalid_signature_format without saying whose fault it was
 			throw new WaxdbError(
-				'invalid_owner',
+				'invalid_signature_format',
 				0,
-				'cannot determine the owner: pass `owner`, or use a signer exposing ' +
-					'`address` or `getAddress()`',
+				'the signer must return a 64-byte Ed25519 signature',
 			);
 		}
-		const owner = normaliseOwner(raw);
-		if (owner === null) {
-			throw new WaxdbError(
-				'invalid_owner',
-				0,
-				`"${raw}" is not a 20-byte hex address`,
-			);
-		}
-		return owner;
-	}
-
-	private async path(): Promise<string> {
-		return `${this.endpoint}/records/${this.namespace}/${await this.owner()}`;
+		return signatureToHex(signature);
 	}
 
 	// --- reads --------------------------------------------------------------
 
 	private async readHeaders(): Promise<globalThis.Record<string, string>> {
 		if (!this.authenticatedReads) return {};
-		const owner = await this.owner();
+		const owner = this.ownerId;
 		const expires = String(
 			Math.floor(Date.now() / 1000) + this.readTokenLifetimeSeconds,
 		);
-		const signature = await this.signer.signMessage(
+		const signature = await this.sign(
 			readMessage({namespace: this.namespace, owner, expires}),
 		);
 		return {
@@ -146,7 +148,7 @@ export class WaxdbClient {
 		if (options?.ifNoneMatch !== undefined) {
 			headers['If-None-Match'] = `"${options.ifNoneMatch}"`;
 		}
-		const response = await this.doFetch(await this.path(), {headers});
+		const response = await this.doFetch(this.path(), {headers});
 
 		if (response.status === 404) return {found: false};
 		if (response.status === 304) {
@@ -173,7 +175,7 @@ export class WaxdbClient {
 	 * payload of unknown size.
 	 */
 	async head(): Promise<HeadResult> {
-		const response = await this.doFetch(await this.path(), {
+		const response = await this.doFetch(this.path(), {
 			method: 'HEAD',
 			headers: await this.readHeaders(),
 		});
@@ -200,9 +202,9 @@ export class WaxdbClient {
 		const expected = options?.expected ?? 'any';
 		this.assertWriteFields(counter, expected);
 
-		const owner = await this.owner();
+		const owner = this.ownerId;
 		const dataHash = await this.sha256(payload);
-		const signature = await this.signer.signMessage(
+		const signature = await this.sign(
 			storeMessage({
 				namespace: this.namespace,
 				owner,
@@ -240,8 +242,8 @@ export class WaxdbClient {
 		const expected = options?.expected ?? 'any';
 		this.assertWriteFields(counter, expected);
 
-		const owner = await this.owner();
-		const signature = await this.signer.signMessage(
+		const owner = this.ownerId;
+		const signature = await this.sign(
 			deleteMessage({namespace: this.namespace, owner, counter, expected}),
 		);
 
@@ -280,7 +282,7 @@ export class WaxdbClient {
 		headers: globalThis.Record<string, string>;
 		body?: Uint8Array;
 	}): Promise<WriteResult> {
-		const url = await this.path();
+		const url = this.path();
 
 		for (let attempt = 0; ; attempt++) {
 			const response = await this.doFetch(url, {
@@ -339,6 +341,36 @@ export class WaxdbClient {
 		if (response.status === 429) throw new WaxdbRateLimitError(message);
 		throw new WaxdbError(code, response.status, message);
 	}
+}
+
+/**
+ * The owner is the signer's public key unless one is named.
+ *
+ * Validated here, at construction, rather than by the server: both failures
+ * are a bug in the caller, and `invalid_owner` from the first request would be
+ * a long way from where the mistake was made.
+ */
+function resolveOwner(options: WaxdbClientOptions): string {
+	if (options.owner !== undefined) {
+		if (!isValidOwner(options.owner)) {
+			throw new WaxdbError(
+				'invalid_owner',
+				0,
+				`"${options.owner}" is not a valid owner: "ed25519-" followed by 64 ` +
+					`lowercase hexadecimal characters, the raw 32-byte public key`,
+			);
+		}
+		return options.owner;
+	}
+	const publicKey = options.signer?.publicKey;
+	if (publicKey?.length !== 32) {
+		throw new WaxdbError(
+			'invalid_owner',
+			0,
+			'the signer must expose `publicKey`, its raw 32-byte Ed25519 public key',
+		);
+	}
+	return ownerFromPublicKey(publicKey);
 }
 
 function metaFrom(response: Response) {

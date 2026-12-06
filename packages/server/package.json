@@ -1,7 +1,7 @@
 {
 	"name": "@waxdb/server",
 	"version": "0.1.0",
-	"description": "platform-agnostic secp256k1-authenticated key-value server",
+	"description": "platform-agnostic key-value server authenticated by Ed25519 signatures",
 	"license": "AGPL-3.0-only",
 	"repository": {
 		"type": "git",
@@ -24,13 +24,12 @@
 		"src"
 	],
 	"dependencies": {
-		"@noble/curves": "^2.3.0",
-		"@noble/hashes": "^2.3.0",
+		"delegated-identity": "^0.3.3",
 		"hono": "^4.6.13",
 		"named-logs": "^0.3.2"
 	},
 	"devDependencies": {
-		"@ethersproject/wallet": "^5.8.0",
+		"@noble/curves": "^2.3.0",
 		"as-soon": "^0.0.11",
 		"prettier": "^3.4.2",
 		"typescript": "^5.6.3",

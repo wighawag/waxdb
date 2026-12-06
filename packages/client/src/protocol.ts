@@ -32,10 +32,25 @@ export function isValidNamespace(value: string): boolean {
 	return true;
 }
 
-/** `0x` + 40 hex, any case in, lowercase out, or null */
-export function normaliseOwner(value: string): string | null {
-	if (!/^0x[0-9a-fA-F]{40}$/.test(value)) return null;
-	return value.toLowerCase();
+/**
+ * `ed25519-` + 64 lowercase hex: the algorithm tag, then the raw public key.
+ *
+ * Lowercase only. The server rejects an uppercase spelling rather than
+ * lowercasing it, so this does too: a public key has no checksummed form to
+ * accommodate.
+ */
+export function isValidOwner(value: string): boolean {
+	return /^ed25519-[0-9a-f]{64}$/.test(value);
+}
+
+/** The owner a raw 32-byte Ed25519 public key names */
+export function ownerFromPublicKey(publicKey: Uint8Array): string {
+	if (publicKey.length !== 32) {
+		throw new Error(
+			`an Ed25519 public key is 32 bytes, this one is ${publicKey.length}`,
+		);
+	}
+	return `ed25519-${toHex(publicKey).slice(2)}`;
 }
 
 /** `0` or `[1-9][0-9]*`. No leading zeros, no hex, no exponent, no sign */
@@ -100,9 +115,29 @@ export function readMessage(inputs: {
 	].join('\n');
 }
 
-/** the byte length an EIP-191 prefix must count. Bytes, never characters */
-export function messageByteLength(message: string): number {
-	return encoder.encode(message).length;
+/**
+ * The bytes a signer signs: the UTF-8 encoding of the message, as it is.
+ *
+ * No prefix and no pre-hash. Ed25519 hashes its input itself, and every field
+ * is ASCII, so this is one byte per character.
+ */
+export function messageBytes(message: string): Uint8Array {
+	return encoder.encode(message);
+}
+
+/**
+ * A 64-byte Ed25519 signature as the wire carries it: `0x` + 128 lowercase
+ * hex. Throws on any other length, because a signer that returns something
+ * else is not doing Ed25519 and the server could only answer
+ * `invalid_signature_format`.
+ */
+export function signatureToHex(signature: Uint8Array): string {
+	if (signature.length !== 64) {
+		throw new Error(
+			`an Ed25519 signature is 64 bytes, the signer returned ${signature.length}`,
+		);
+	}
+	return toHex(signature);
 }
 
 // --- the payload hash -----------------------------------------------------
@@ -110,10 +145,8 @@ export function messageByteLength(message: string): number {
 /**
  * SHA-256 of the payload, as `0x` + 64 lowercase hex.
  *
- * SHA-256 rather than keccak because it is the only hash in the protocol whose
- * cost scales, and it is native everywhere while keccak is not (DECISIONS.md
- * #17). keccak is still involved, inside whatever signs the message, but that
- * is a few hundred bytes and therefore free.
+ * It is the only hash in the protocol, and it is native everywhere, which is
+ * what keeps a multi-megabyte write cheap (DECISIONS.md #17).
  *
  * `crypto.subtle` is **undefined in a browser outside a secure context**, so a
  * page served over plain `http://` on anything but localhost has to supply

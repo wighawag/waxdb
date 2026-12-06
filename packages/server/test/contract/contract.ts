@@ -8,8 +8,12 @@
  */
 import {beforeAll, describe, expect, it} from 'vitest';
 import type {ContractHarness} from './harness.js';
+import vectorsDocument from '../../../../vectors.json' with {type: 'json'};
 import {
+	BAD_SIGNATURE,
 	bytes,
+	deleteMessage,
+	Key,
 	recordPath,
 	sha256Hex,
 	signDelete,
@@ -17,17 +21,18 @@ import {
 	signStore,
 	storeMessage,
 	uniqueNamespace,
-	Wallet,
+	verifies,
+	withNonCanonicalS,
 } from './client.js';
 
 export function runContractTests(harness: ContractHarness) {
 	describe(harness.name, () => {
-		let wallet: Wallet;
+		let ownerKey: Key;
 		let owner: string;
 
 		beforeAll(() => {
-			wallet = Wallet.createRandom();
-			owner = wallet.address.toLowerCase();
+			ownerKey = Key.createRandom();
+			owner = ownerKey.owner;
 		});
 
 		/** read headers appropriate to this deployment's read policy */
@@ -35,7 +40,7 @@ export function runContractTests(harness: ContractHarness) {
 			namespace: string,
 		): Promise<Record<string, string>> {
 			if (harness.publicReads) return {};
-			return signReadToken(wallet, {namespace});
+			return signReadToken(ownerKey, {namespace});
 		}
 
 		async function get(namespace: string, extra?: Record<string, string>) {
@@ -63,7 +68,7 @@ export function runContractTests(harness: ContractHarness) {
 				declaredHash?: string;
 			},
 		) {
-			const signed = await signStore(wallet, {namespace, ...inputs});
+			const signed = await signStore(ownerKey, {namespace, ...inputs});
 			return harness.fetch({
 				method: 'PUT',
 				path: recordPath(namespace, owner),
@@ -79,7 +84,7 @@ export function runContractTests(harness: ContractHarness) {
 			return harness.fetch({
 				method: 'DELETE',
 				path: recordPath(namespace, owner),
-				headers: await signDelete(wallet, {namespace, ...inputs}),
+				headers: await signDelete(ownerKey, {namespace, ...inputs}),
 			});
 		}
 
@@ -315,9 +320,18 @@ export function runContractTests(harness: ContractHarness) {
 			});
 
 			for (const [label, badOwner] of [
-				['too short', '0x1234'],
-				['no 0x', 'a'.repeat(40)],
-				['not hex', `0x${'z'.repeat(40)}`],
+				['too short', 'ed25519-1234'],
+				['one byte short', `ed25519-${'ab'.repeat(31)}`],
+				['one byte long', `ed25519-${'ab'.repeat(33)}`],
+				['missing its algorithm tag', 'ab'.repeat(32)],
+				['tagged 0x instead', `0x${'ab'.repeat(32)}`],
+				[
+					"an ethereum address, the predecessor's owner",
+					`0x${'ab'.repeat(20)}`,
+				],
+				['under an unknown algorithm tag', `ed448-${'ab'.repeat(32)}`],
+				['under an uppercase tag', `ED25519-${'ab'.repeat(32)}`],
+				['not hex', `ed25519-${'z'.repeat(64)}`],
 			] as [string, string][]) {
 				it(`rejects an owner that is ${label}`, async () => {
 					const response = await harness.fetch({
@@ -330,18 +344,26 @@ export function runContractTests(harness: ContractHarness) {
 			}
 
 			/**
-			 * The owner may be sent in any case in a URL and is lowercased before
-			 * use. The signed message always uses the lowercase form.
+			 * The owner is lowercase everywhere, in the URL as in the signed
+			 * message. The predecessor lowercased a URL owner to accommodate
+			 * checksummed ethereum addresses; a public key has no checksummed
+			 * form, so the general rule applies: reject, never normalise.
+			 *
+			 * Sent against a record that exists and with a token that would be
+			 * valid for the lowercase spelling, so a server that lowercased would
+			 * answer 200 here.
 			 */
-			it('accepts a checksummed owner in the URL', async () => {
+			it('rejects an uppercase owner in the URL rather than lowercasing it', async () => {
 				const namespace = uniqueNamespace();
 				await seed(namespace, bytes('mixed case'));
+				const uppercase = `ed25519-${owner.slice('ed25519-'.length).toUpperCase()}`;
 				const response = await harness.fetch({
 					method: 'GET',
-					path: recordPath(namespace, wallet.address),
+					path: recordPath(namespace, uppercase),
 					headers: await readAuth(namespace),
 				});
-				expect(response.status).toBe(200);
+				expect(response.status).toBe(400);
+				await expectError(response, 'invalid_owner');
 			});
 
 			/**
@@ -367,7 +389,7 @@ export function runContractTests(harness: ContractHarness) {
 							'Waxdb-Counter': counter,
 							'Waxdb-Expected': 'any',
 							'Waxdb-Data-Hash': await sha256Hex(payload),
-							'Waxdb-Signature': `0x${'11'.repeat(65)}`,
+							'Waxdb-Signature': BAD_SIGNATURE,
 						},
 						body: payload,
 					});
@@ -394,7 +416,7 @@ export function runContractTests(harness: ContractHarness) {
 						'Waxdb-Counter': ' 5',
 						'Waxdb-Expected': 'any',
 						'Waxdb-Data-Hash': await sha256Hex(payload),
-						'Waxdb-Signature': `0x${'11'.repeat(65)}`,
+						'Waxdb-Signature': BAD_SIGNATURE,
 					},
 					body: payload,
 				});
@@ -410,7 +432,7 @@ export function runContractTests(harness: ContractHarness) {
 					path: recordPath(namespace, owner),
 					headers: {
 						'Waxdb-Data-Hash': await sha256Hex(payload),
-						'Waxdb-Signature': `0x${'11'.repeat(65)}`,
+						'Waxdb-Signature': BAD_SIGNATURE,
 					},
 					body: payload,
 				});
@@ -438,7 +460,7 @@ export function runContractTests(harness: ContractHarness) {
 						'Waxdb-Counter': '5',
 						'Waxdb-Expected': 'maybe',
 						'Waxdb-Data-Hash': await sha256Hex(payload),
-						'Waxdb-Signature': `0x${'11'.repeat(65)}`,
+						'Waxdb-Signature': BAD_SIGNATURE,
 					},
 					body: payload,
 				});
@@ -446,18 +468,55 @@ export function runContractTests(harness: ContractHarness) {
 				await expectError(response, 'invalid_expected');
 			});
 
-			it('rejects a malformed signature as a format error', async () => {
+			for (const [label, badSignature] of [
+				['too short', '0xdeadbeef'],
+				['63 bytes', `0x${'11'.repeat(63)}`],
+				["65 bytes, the predecessor's length", `0x${'11'.repeat(65)}`],
+				['missing its 0x', '11'.repeat(64)],
+				['not hex', `0x${'zz'.repeat(64)}`],
+			] as [string, string][]) {
+				it(`rejects a signature that is ${label} as a format error`, async () => {
+					const namespace = uniqueNamespace();
+					const payload = bytes('x');
+					const response = await harness.fetch({
+						method: 'PUT',
+						path: recordPath(namespace, owner),
+						headers: {
+							'Waxdb-Counter': '5',
+							'Waxdb-Data-Hash': await sha256Hex(payload),
+							'Waxdb-Signature': badSignature,
+						},
+						body: payload,
+					});
+					expect(response.status).toBe(400);
+					await expectError(response, 'invalid_signature_format');
+				});
+			}
+
+			/**
+			 * Lowercase only, like every other field. The signature is stored and
+			 * handed back verbatim, so accepting two spellings would give one
+			 * signature two encodings.
+			 *
+			 * The signature is a valid one, uppercased, so a server that
+			 * lowercased it would store the record and answer 200 here.
+			 */
+			it('rejects an uppercase signature rather than lowercasing it', async () => {
 				const namespace = uniqueNamespace();
-				const payload = bytes('x');
+				const signed = await signStore(ownerKey, {
+					namespace,
+					counter: '5',
+					payload: bytes('x'),
+				});
+				const signature = signed.headers['Waxdb-Signature']!;
 				const response = await harness.fetch({
 					method: 'PUT',
 					path: recordPath(namespace, owner),
 					headers: {
-						'Waxdb-Counter': '5',
-						'Waxdb-Data-Hash': await sha256Hex(payload),
-						'Waxdb-Signature': '0xdeadbeef',
+						...signed.headers,
+						'Waxdb-Signature': `0x${signature.slice(2).toUpperCase()}`,
 					},
-					body: payload,
+					body: signed.body,
 				});
 				expect(response.status).toBe(400);
 				await expectError(response, 'invalid_signature_format');
@@ -472,7 +531,7 @@ export function runContractTests(harness: ContractHarness) {
 					headers: {
 						'Waxdb-Counter': '5',
 						'Waxdb-Data-Hash': (await sha256Hex(payload)).toUpperCase(),
-						'Waxdb-Signature': `0x${'11'.repeat(65)}`,
+						'Waxdb-Signature': BAD_SIGNATURE,
 					},
 					body: payload,
 				});
@@ -533,7 +592,7 @@ export function runContractTests(harness: ContractHarness) {
 					await sha256Hex(payload),
 				);
 				expect(response.headers.get('waxdb-signature')).toMatch(
-					/^0x[0-9a-fA-F]{130}$/,
+					/^0x[0-9a-f]{128}$/,
 				);
 			});
 
@@ -557,8 +616,8 @@ export function runContractTests(harness: ContractHarness) {
 					expected: 'any',
 					dataHash,
 				});
-				const {verifyMessage} = await import('@ethersproject/wallet');
-				expect(verifyMessage(message, signature).toLowerCase()).toBe(owner);
+				// checked with @noble/curves, which is not what the server verifies with
+				expect(verifies(message, signature, owner)).toBe(true);
 			});
 
 			it('stores an empty payload as a real record, not a tombstone', async () => {
@@ -757,7 +816,7 @@ export function runContractTests(harness: ContractHarness) {
 				const namespace = uniqueNamespace();
 				const payload = bytes('no expected header');
 				const dataHash = await sha256Hex(payload);
-				const signature = await wallet.signMessage(
+				const signature = ownerKey.sign(
 					storeMessage({
 						namespace,
 						owner,
@@ -785,7 +844,7 @@ export function runContractTests(harness: ContractHarness) {
 				const payload = bytes('x');
 				const dataHash = await sha256Hex(payload);
 				// signed with none, sent as any
-				const signature = await wallet.signMessage(
+				const signature = ownerKey.sign(
 					storeMessage({
 						namespace,
 						owner,
@@ -817,10 +876,10 @@ export function runContractTests(harness: ContractHarness) {
 		describe('signature verification', () => {
 			it('rejects a signature from another key', async () => {
 				const namespace = uniqueNamespace();
-				const stranger = Wallet.createRandom();
+				const stranger = Key.createRandom();
 				const payload = bytes('not yours');
 				const dataHash = await sha256Hex(payload);
-				const signature = await stranger.signMessage(
+				const signature = stranger.sign(
 					storeMessage({
 						namespace,
 						owner,
@@ -848,7 +907,7 @@ export function runContractTests(harness: ContractHarness) {
 				const namespace = uniqueNamespace();
 				const payload = bytes('x');
 				const dataHash = await sha256Hex(payload);
-				const signature = await wallet.signMessage(
+				const signature = ownerKey.sign(
 					storeMessage({
 						namespace,
 						owner,
@@ -873,17 +932,17 @@ export function runContractTests(harness: ContractHarness) {
 
 			/**
 			 * The signed message uses the lowercase owner, so a client that signs
-			 * a checksummed spelling fails verification rather than writing
+			 * an uppercase spelling fails verification rather than writing
 			 * something it did not intend.
 			 */
-			it('rejects a message signed with a checksummed owner', async () => {
+			it('rejects a message signed with an uppercase owner', async () => {
 				const namespace = uniqueNamespace();
 				const payload = bytes('x');
 				const dataHash = await sha256Hex(payload);
-				const signature = await wallet.signMessage(
+				const signature = ownerKey.sign(
 					storeMessage({
 						namespace,
-						owner: wallet.address, // checksummed
+						owner: `ed25519-${owner.slice('ed25519-'.length).toUpperCase()}`,
 						counter: '10',
 						expected: 'any',
 						dataHash,
@@ -911,7 +970,7 @@ export function runContractTests(harness: ContractHarness) {
 				const namespace = uniqueNamespace();
 				const payload = bytes('x');
 				const dataHash = await sha256Hex(payload);
-				const storeSignature = await wallet.signMessage(
+				const storeSignature = ownerKey.sign(
 					storeMessage({
 						namespace,
 						owner,
@@ -936,7 +995,7 @@ export function runContractTests(harness: ContractHarness) {
 			it('will not accept a delete signature as a store', async () => {
 				const namespace = uniqueNamespace();
 				const payload = bytes('x');
-				const deleteHeaders = await signDelete(wallet, {
+				const deleteHeaders = await signDelete(ownerKey, {
 					namespace,
 					counter: '10',
 				});
@@ -951,6 +1010,77 @@ export function runContractTests(harness: ContractHarness) {
 				});
 				expect(response.status).toBe(401);
 			});
+
+			/**
+			 * `[S + L]B = [S]B`, so a verifier that skips the `S < L` check accepts
+			 * a second signature for the same message. SPEC.md requires every
+			 * verifier to refuse it, so a signature has exactly one encoding.
+			 *
+			 * The control is the point: the untouched signature is then accepted,
+			 * so the only thing wrong with the first request was its `S`.
+			 */
+			it('refuses a signature whose S is not below the group order', async () => {
+				const namespace = uniqueNamespace();
+				const signed = await signStore(ownerKey, {
+					namespace,
+					counter: '10',
+					payload: bytes('malleable'),
+				});
+				const canonical = signed.headers['Waxdb-Signature']!;
+
+				const malleated = await harness.fetch({
+					method: 'PUT',
+					path: recordPath(namespace, owner),
+					headers: {
+						...signed.headers,
+						'Waxdb-Signature': withNonCanonicalS(canonical),
+					},
+					body: signed.body,
+				});
+				expect(malleated.status).toBe(401);
+				await expectError(malleated, 'signature_mismatch');
+
+				const untouched = await harness.fetch({
+					method: 'PUT',
+					path: recordPath(namespace, owner),
+					headers: signed.headers,
+					body: signed.body,
+				});
+				expect(untouched.status).toBe(200);
+			});
+
+			/**
+			 * The refusals pinned in `vectors.json`, over HTTP.
+			 *
+			 * The three cryptographic ones satisfy the verification equation, so a
+			 * verifier without the pre-checks accepts them: that is asserted where
+			 * the curve arithmetic is available, in `vectors.test.ts`. Here they
+			 * must simply be refused, with the code SPEC.md gives each.
+			 *
+			 * None of them can store anything, so the fixed namespace is safe to
+			 * send at a shared or a live store.
+			 */
+			for (const refusal of vectorsDocument.refusals) {
+				it(`refuses the vector "${refusal.name}"`, async () => {
+					const {namespace, owner, counter, expected} = refusal.inputs;
+					expect(
+						deleteMessage({namespace, owner, counter, expected}),
+						'the vector is a delete, spelled the way this suite spells one',
+					).toBe(refusal.message);
+
+					const response = await harness.fetch({
+						method: 'DELETE',
+						path: recordPath(namespace, owner),
+						headers: {
+							'Waxdb-Counter': counter,
+							'Waxdb-Expected': expected,
+							'Waxdb-Signature': refusal.signature,
+						},
+					});
+					expect(response.status).toBe(refusal.expect.status);
+					await expectError(response, refusal.expect.code);
+				});
+			}
 
 			/**
 			 * THE LEAK DEFENCE. If storage were consulted first, the difference
@@ -985,7 +1115,7 @@ export function runContractTests(harness: ContractHarness) {
 						'Waxdb-Counter': '1',
 						'Waxdb-Expected': 'any',
 						'Waxdb-Data-Hash': await sha256Hex(payload),
-						'Waxdb-Signature': `0x${'11'.repeat(65)}`,
+						'Waxdb-Signature': BAD_SIGNATURE,
 					},
 					body: payload,
 				});
@@ -1182,7 +1312,7 @@ export function runContractTests(harness: ContractHarness) {
 					const response = await harness.fetch({
 						method: 'GET',
 						path: recordPath(namespace, owner),
-						headers: await signReadToken(wallet, {namespace}),
+						headers: await signReadToken(ownerKey, {namespace}),
 					});
 					expect(response.status).toBe(200);
 					expect(await response.text()).toBe('private');
@@ -1217,9 +1347,9 @@ export function runContractTests(harness: ContractHarness) {
 				it('answers 404 for a token signed by the wrong key', async () => {
 					const namespace = uniqueNamespace();
 					await seed(namespace, bytes('private'));
-					const stranger = Wallet.createRandom();
+					const stranger = Key.createRandom();
 					const expires = String(Math.floor(Date.now() / 1000) + 300);
-					const signature = await stranger.signMessage(
+					const signature = stranger.sign(
 						`waxdb read\nNamespace: ${namespace}\nOwner: ${owner}\nExpires: ${expires}`,
 					);
 					const response = await harness.fetch({
@@ -1240,7 +1370,7 @@ export function runContractTests(harness: ContractHarness) {
 					const response = await harness.fetch({
 						method: 'GET',
 						path: recordPath(namespace, owner),
-						headers: await signReadToken(wallet, {
+						headers: await signReadToken(ownerKey, {
 							namespace,
 							// beyond the 60 second skew tolerance
 							expiresInSeconds: -600,
@@ -1267,7 +1397,7 @@ export function runContractTests(harness: ContractHarness) {
 					const response = await harness.fetch({
 						method: 'GET',
 						path: recordPath(namespace, owner),
-						headers: await signReadToken(wallet, {
+						headers: await signReadToken(ownerKey, {
 							namespace,
 							expiresInSeconds: -5,
 						}),
@@ -1281,7 +1411,7 @@ export function runContractTests(harness: ContractHarness) {
 					const response = await harness.fetch({
 						method: 'GET',
 						path: recordPath(namespace, owner),
-						headers: await signReadToken(wallet, {
+						headers: await signReadToken(ownerKey, {
 							namespace,
 							expiresInSeconds: 100 * 365 * 24 * 3600,
 						}),
@@ -1295,7 +1425,7 @@ export function runContractTests(harness: ContractHarness) {
 					const response = await harness.fetch({
 						method: 'GET',
 						path: recordPath(namespace, owner),
-						headers: await signReadToken(wallet, {
+						headers: await signReadToken(ownerKey, {
 							namespace: uniqueNamespace(),
 						}),
 					});
@@ -1315,11 +1445,52 @@ export function runContractTests(harness: ContractHarness) {
 						path: recordPath(namespace, owner),
 						headers: {
 							'Waxdb-Read-Expires': '0123',
-							'Waxdb-Read-Signature': `0x${'11'.repeat(65)}`,
+							'Waxdb-Read-Signature': BAD_SIGNATURE,
 						},
 					});
 					expect(response.status).toBe(400);
 					await expectError(response, 'invalid_read_token');
+				});
+
+				/**
+				 * The signature half of the token has the same form as a write's:
+				 * 64 bytes of lowercase hex. An otherwise valid token, uppercased,
+				 * is malformed rather than lowercased.
+				 */
+				it('answers 400 for a token whose signature is uppercase', async () => {
+					const namespace = uniqueNamespace();
+					await seed(namespace, bytes('private'));
+					const token = await signReadToken(ownerKey, {namespace});
+					const signature = token['Waxdb-Read-Signature']!;
+					const response = await harness.fetch({
+						method: 'GET',
+						path: recordPath(namespace, owner),
+						headers: {
+							...token,
+							'Waxdb-Read-Signature': `0x${signature.slice(2).toUpperCase()}`,
+						},
+					});
+					expect(response.status).toBe(400);
+					await expectError(response, 'invalid_read_token');
+				});
+
+				/** the pre-checks guard a read token exactly as they guard a write */
+				it('answers 404 for a token whose S is not below the group order', async () => {
+					const namespace = uniqueNamespace();
+					await seed(namespace, bytes('private'));
+					const token = await signReadToken(ownerKey, {namespace});
+					const response = await harness.fetch({
+						method: 'GET',
+						path: recordPath(namespace, owner),
+						headers: {
+							...token,
+							'Waxdb-Read-Signature': withNonCanonicalS(
+								token['Waxdb-Read-Signature']!,
+							),
+						},
+					});
+					expect(response.status).toBe(404);
+					expect(await response.json()).toEqual({found: false});
 				});
 
 				it('answers 400 for a half-sent token', async () => {

@@ -7,12 +7,29 @@
  * and the caller needs the current record to converge.
  */
 
-/** anything that can sign an EIP-191 message. An ethers Wallet satisfies it */
+/**
+ * An Ed25519 key the application holds.
+ *
+ * The app supplies this, and this package ships no Ed25519 of its own: that is
+ * what keeps it free of runtime dependencies. Anything that can sign bytes
+ * will do, WebCrypto, `@noble/curves`, `delegated-identity`, or a key that
+ * never leaves a worker. It is never a wallet: a write happens on every
+ * debounced sync, so nothing here may prompt (SPEC.md, "Keys").
+ */
 export type Signer = {
-	signMessage(message: string): string | Promise<string>;
-	/** ethers exposes both; either is enough to learn the owner */
-	address?: string;
-	getAddress?(): string | Promise<string>;
+	/**
+	 * The raw 32-byte Ed25519 public key. It is the owner: records are stored
+	 * under `ed25519-` followed by its lowercase hex.
+	 */
+	readonly publicKey: Uint8Array;
+	/**
+	 * Signs `message` with pure Ed25519 (RFC 8032: not Ed25519ph, no context
+	 * string, no prefix and no pre-hash) and returns the 64-byte signature.
+	 *
+	 * The bytes are the UTF-8 encoding of a waxdb message, a few hundred of
+	 * them. Sign them as they are.
+	 */
+	sign(message: Uint8Array): Uint8Array | Promise<Uint8Array>;
 };
 
 export type Meta = {

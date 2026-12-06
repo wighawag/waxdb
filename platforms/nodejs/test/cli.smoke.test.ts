@@ -19,7 +19,7 @@ import {
 	signReadToken,
 	signStore,
 	uniqueNamespace,
-	Wallet,
+	Key,
 } from '../../../packages/server/test/contract/client.js';
 
 const packageDir = path.join(
@@ -94,8 +94,8 @@ async function stop() {
 }
 
 describe('cli', () => {
-	const wallet = Wallet.createRandom();
-	const owner = wallet.address.toLowerCase();
+	const ownerKey = Key.createRandom();
+	const owner = ownerKey.owner;
 	const namespace = uniqueNamespace('cli');
 	const payload = bytes('survives a restart');
 
@@ -116,7 +116,7 @@ describe('cli', () => {
 
 	async function read() {
 		return request(recordPath(), {
-			headers: await signReadToken(wallet, {namespace}),
+			headers: await signReadToken(ownerKey, {namespace}),
 		});
 	}
 
@@ -125,7 +125,11 @@ describe('cli', () => {
 	}
 
 	async function write(counter: string, body: Uint8Array) {
-		const signed = await signStore(wallet, {namespace, counter, payload: body});
+		const signed = await signStore(ownerKey, {
+			namespace,
+			counter,
+			payload: body,
+		});
 		return request(recordPath(), {
 			method: 'PUT',
 			headers: signed.headers,
@@ -167,7 +171,7 @@ describe('cli', () => {
 		expect(meta.counter).toBe('1000');
 		expect(meta.deleted).toBe(false);
 		expect(meta.dataHash).toBe(await sha256Hex(payload));
-		expect(meta.signature).toMatch(/^0x[0-9a-fA-F]{130}$/);
+		expect(meta.signature).toMatch(/^0x[0-9a-f]{128}$/);
 	});
 
 	it('still has the record after a restart', async () => {

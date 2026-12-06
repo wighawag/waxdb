@@ -30,13 +30,13 @@ const DEFAULT_MAX_READ_TOKEN_SECONDS = 3600n;
  */
 export type ReadTokenResult = 'ok' | 'malformed' | 'denied';
 
-export function checkReadToken(options: {
+export async function checkReadToken(options: {
 	env: Env;
 	headers: Headers;
 	namespace: string;
 	owner: string;
 	nowMs: number;
-}): ReadTokenResult {
+}): Promise<ReadTokenResult> {
 	const {env, headers, namespace, owner, nowMs} = options;
 
 	// "When PUBLIC_READS is set, reads are anonymous and none of this section
@@ -70,7 +70,7 @@ export function checkReadToken(options: {
 
 	// 4. Signed by the owner
 	const message = readMessage({namespace, owner, expires});
-	if (!verifySignature(message, signature, owner)) return 'denied';
+	if (!(await verifySignature(message, signature, owner))) return 'denied';
 
 	return 'ok';
 }

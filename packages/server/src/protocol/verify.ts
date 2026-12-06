@@ -1,68 +1,57 @@
 /**
- * Signature recovery (SPEC.md, "Digest and verification").
+ * Signature verification (SPEC.md, "Digest and verification").
+ *
+ * Pure Ed25519 (RFC 8032, not Ed25519ph, no context string) over the UTF-8
+ * bytes of the message. No prefix and no pre-hash. Nothing is recovered from a
+ * signature: it is checked against the key the request names, which is the
+ * owner itself (DECISIONS.md #21).
  */
-import {secp256k1} from '@noble/curves/secp256k1.js';
-import {eip191Digest, keccak256, toHex} from './digest.js';
+import {ed25519Verify} from 'delegated-identity/ed25519';
+import {fromHex, messageBytes} from './digest.js';
+import {isValidSignatureFormat, parseOwner} from './fields.js';
 
 /**
- * Recovers the signer of an EIP-191 message, or null.
+ * True when `signature` is `owner`'s Ed25519 signature of `message`.
  *
- * Returns null rather than throwing for anything unrecoverable. A syntactically
- * valid 65-byte signature with a nonsense `v`, or one whose `r`/`s` do not
- * describe a point, is not a *format* error: `invalid_signature_format` means
- * "not 65 bytes of hex" and nothing more. Everything past that is a mismatch,
- * so the caller answers `signature_mismatch` and an attacker learns nothing
- * from the difference.
+ * **Every verifier must accept the same set of signatures**, and Ed25519
+ * implementations do not: OpenSSL, BoringSSL and Safari each apply their own
+ * rule to the edge cases, and WebCrypto's cannot be configured. So before the
+ * cryptographic check `ed25519Verify` refuses a signature whose `S` is not
+ * below the group order (non-canonical, and the source of malleability), and an
+ * `A` (the owner key) or `R` that is not a canonical encoding or is a point of
+ * small order. Those checks live in `delegated-identity`, so waxdb accepts
+ * exactly the signatures missiv and the other services on that package accept.
+ * With them a signature has one encoding, and the record keeps that one.
  *
- * **Malleability is deliberately not rejected.** `(r, s, v)` and `(r, -s, v')`
- * recover the same address for the same message, so both authorise the same
- * write, and the record keeps whichever form was submitted. `@noble/curves`
- * does not enforce low-`s` on recovery, which is what the protocol wants here.
+ * Returns false rather than throwing for anything that does not verify. A
+ * syntactically valid 64-byte signature that fails a pre-check, or whose `R`
+ * does not decode to a point, is not a *format* error:
+ * `invalid_signature_format` means "not 64 bytes of lowercase hex" and nothing
+ * more. Everything past that is a mismatch, so the caller answers
+ * `signature_mismatch` and an attacker learns nothing from the difference.
+ *
+ * Async because WebCrypto is. Both callers were already async.
  */
-export function recoverSigner(
-	message: string,
-	signature: string,
-): string | null {
-	const raw = signature.startsWith('0x') ? signature.slice(2) : signature;
-	if (raw.length !== 130) return null;
-
-	let recoveryBit: number;
-	try {
-		recoveryBit = parseInt(raw.slice(128, 130), 16);
-	} catch {
-		return null;
-	}
-	// accept both the ethereum spelling (27/28) and the raw bit (0/1)
-	if (recoveryBit === 27 || recoveryBit === 28) recoveryBit -= 27;
-	if (recoveryBit !== 0 && recoveryBit !== 1) return null;
-
-	try {
-		const digest = eip191Digest(message);
-		const sig = secp256k1.Signature.fromHex(
-			raw.slice(0, 128),
-			'compact',
-		).addRecoveryBit(recoveryBit);
-		// uncompressed point, minus its 0x04 tag; the address is the last 20
-		// bytes of its keccak
-		const publicKey = sig.recoverPublicKey(digest).toBytes(false);
-		return toHex(keccak256(publicKey.subarray(1)).subarray(12));
-	} catch {
-		return null;
-	}
-}
-
-/**
- * True when `signature` over `message` was produced by `owner`.
- *
- * `owner` is compared case-insensitively, per SPEC.md, though every caller in
- * this codebase has already lowercased it.
- */
-export function verifySignature(
+export async function verifySignature(
 	message: string,
 	signature: string,
 	owner: string,
-): boolean {
-	const signer = recoverSigner(message, signature);
-	if (signer === null) return false;
-	return signer.toLowerCase() === owner.toLowerCase();
+): Promise<boolean> {
+	const key = parseOwner(owner);
+	if (key === null) return false;
+	if (!isValidSignatureFormat(signature)) return false;
+
+	try {
+		// `ed25519` is the only tag `parseOwner` knows, so there is nothing to
+		// dispatch on yet. A second tag gets a second branch here, and a
+		// signature is then never checked under an algorithm its signer did
+		// not pick, because the tag comes from the owner in the signed message.
+		return await ed25519Verify(
+			fromHex(signature),
+			messageBytes(message),
+			key.publicKey,
+		);
+	} catch {
+		return false;
+	}
 }

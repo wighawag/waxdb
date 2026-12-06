@@ -23,7 +23,7 @@ async function main() {
 		.version(pkg.version)
 		.usage(`[--port 2000] [--db ./waxdb-data]`)
 		.description(
-			'run waxdb locally: an authenticated key-value store for ethereum addresses',
+			'run waxdb locally: a key-value store authenticated by Ed25519 signatures',
 		)
 		.option('-p, --port <port>', 'port to listen on', '2000')
 		.option(

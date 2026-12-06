@@ -7,11 +7,11 @@ import {payloadHash} from '../protocol/digest.js';
 import {
 	compareCounters,
 	isCanonicalCounter,
+	isCanonicalOwner,
 	isValidDataHash,
 	isValidExpected,
 	isValidNamespace,
 	isValidSignatureFormat,
-	normaliseOwnerFromUrl,
 } from '../protocol/fields.js';
 import {storageKey} from '../protocol/key.js';
 import {deleteMessage, storeMessage} from '../protocol/message.js';
@@ -37,32 +37,32 @@ export type Target = {namespace: string; owner: string; key: string};
 /**
  * Validates the path.
  *
- * `owner` may arrive in any case and is lowercased; everything downstream, the
- * signed message included, uses the lowercase form, so a client that signed a
- * checksummed spelling fails verification rather than writing something it did
- * not intend.
+ * Both segments are rejected, never normalised. The predecessor lowercased the
+ * owner it found in a URL, to accommodate checksummed ethereum addresses; a
+ * public key has no checksummed form, so an uppercase owner is `invalid_owner`
+ * and the URL, the signed message and the storage key always carry the same
+ * string.
  */
 export function parseTarget(rawNamespace: string, rawOwner: string): Target {
-	// Hono percent-decodes path params. The namespace charset needs no encoding,
-	// so a decoded value that is still not canonical is rejected exactly as a
+	// Hono percent-decodes path params. Neither charset needs encoding, so a
+	// decoded value that is still not canonical is rejected exactly as a
 	// literal one would be: this validates what the message will be built from.
 	if (!isValidNamespace(rawNamespace)) {
 		throw invalid(
 			'invalid_namespace',
-			'namespace must be 1 to 256 characters of [a-z0-9._-], and cannot be "." or ".." or start with "."',
+			'namespace must be 1 to 255 characters of [a-z0-9._-], and cannot be "." or ".." or start with "."',
 		);
 	}
-	const owner = normaliseOwnerFromUrl(rawOwner);
-	if (owner === null) {
+	if (!isCanonicalOwner(rawOwner)) {
 		throw invalid(
 			'invalid_owner',
-			'owner must be "0x" followed by 40 hexadecimal characters',
+			'owner must be "ed25519-" followed by 64 lowercase hexadecimal characters, the raw 32-byte public key',
 		);
 	}
 	return {
 		namespace: rawNamespace,
-		owner,
-		key: storageKey(rawNamespace, owner),
+		owner: rawOwner,
+		key: storageKey(rawNamespace, rawOwner),
 	};
 }
 
@@ -80,7 +80,7 @@ export async function handleRead(options: {
 }): Promise<Response> {
 	const {request, storage, env, target, bodyless} = options;
 
-	const token = checkReadToken({
+	const token = await checkReadToken({
 		env,
 		headers: request.headers,
 		namespace: target.namespace,
@@ -90,7 +90,7 @@ export async function handleRead(options: {
 	if (token === 'malformed') {
 		throw invalid(
 			'invalid_read_token',
-			'the read token is malformed: Waxdb-Read-Expires must be canonical unix seconds and Waxdb-Read-Signature must be "0x" followed by 130 hexadecimal characters',
+			'the read token is malformed: Waxdb-Read-Expires must be canonical unix seconds and Waxdb-Read-Signature must be "0x" followed by 128 lowercase hexadecimal characters',
 		);
 	}
 	// a wrong, expired or absent token is indistinguishable from absence
@@ -186,7 +186,7 @@ export async function handleWrite(options: {
 	if (signature === null || !isValidSignatureFormat(signature)) {
 		throw invalid(
 			'invalid_signature_format',
-			'Waxdb-Signature is required and must be "0x" followed by 130 hexadecimal characters',
+			'Waxdb-Signature is required and must be "0x" followed by 128 lowercase hexadecimal characters',
 		);
 	}
 
@@ -245,11 +245,11 @@ export async function handleWrite(options: {
 					expected,
 				});
 
-	if (!verifySignature(message, signature, target.owner)) {
+	if (!(await verifySignature(message, signature, target.owner))) {
 		throw new WaxdbError(
 			'signature_mismatch',
 			401,
-			'the recovered signer is not the owner of this record',
+			'the signature does not verify against the owner of this record',
 		);
 	}
 
