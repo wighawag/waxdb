@@ -1532,21 +1532,35 @@ export function runContractTests(harness: ContractHarness) {
 		// ------------------------------------------------------------------
 
 		describe('limits', () => {
-			it('rejects a payload above the cap', async () => {
-				const namespace = uniqueNamespace();
-				const payload = new Uint8Array(harness.maxPayloadBytes + 1024);
-				const response = await put(namespace, {counter: '10', payload});
-				expect(response.status).toBe(413);
-				await expectError(response, 'payload_too_large');
-			});
+			// Both tests send a body of the full cap (10 MiB by default). Against a
+			// live deployment that is seconds of upload on an ordinary connection
+			// (about 3.3 s at 3 MB/s) before the store write, so vitest's 5 s
+			// default measures the tester's uplink rather than the server.
+			const capTimeoutMs = 60_000;
 
-			it('accepts a payload at the cap', async () => {
-				const namespace = uniqueNamespace();
-				const payload = new Uint8Array(harness.maxPayloadBytes);
-				payload[0] = 7;
-				const response = await put(namespace, {counter: '10', payload});
-				expect(response.status).toBe(200);
-			});
+			it(
+				'rejects a payload above the cap',
+				async () => {
+					const namespace = uniqueNamespace();
+					const payload = new Uint8Array(harness.maxPayloadBytes + 1024);
+					const response = await put(namespace, {counter: '10', payload});
+					expect(response.status).toBe(413);
+					await expectError(response, 'payload_too_large');
+				},
+				capTimeoutMs,
+			);
+
+			it(
+				'accepts a payload at the cap',
+				async () => {
+					const namespace = uniqueNamespace();
+					const payload = new Uint8Array(harness.maxPayloadBytes);
+					payload[0] = 7;
+					const response = await put(namespace, {counter: '10', payload});
+					expect(response.status).toBe(200);
+				},
+				capTimeoutMs,
+			);
 		});
 	});
 }

@@ -19,7 +19,7 @@ The protocol is specified and implemented. One contract suite runs against the c
 
 The protocol has no open questions. The last one, which hash covers the payload, was settled by measurement in `bench/` and recorded as DECISIONS.md #17.
 
-Not deployed: `platforms/cf-worker/wrangler.toml` still carries placeholder KV ids. See [TODO.md](TODO.md).
+Deployed at `waxdb.rim.workers.dev`, with Ed25519 owners (DECISIONS.md #21), and published to npm as `@waxdb/server`, `@waxdb/client` and the `waxdb` CLI. See [TODO.md](TODO.md) for what is next.
 
 ## Layout
 
