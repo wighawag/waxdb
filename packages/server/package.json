@@ -1,6 +1,6 @@
 {
 	"name": "@waxdb/server",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "platform-agnostic key-value server authenticated by Ed25519 signatures",
 	"license": "AGPL-3.0-only",
 	"repository": {

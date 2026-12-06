@@ -1,6 +1,6 @@
 {
 	"name": "waxdb",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"description": "run waxdb locally, offline: a key-value store authenticated by Ed25519 signatures",
 	"license": "AGPL-3.0-only",
 	"repository": {
