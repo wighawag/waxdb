@@ -1,135 +1,148 @@
 {
-	"measuredAt": "2026-08-27T09:58:25.758Z",
+	"measuredAt": "2026-12-06T14:35:15.947Z",
+	"ed25519Backend": "webcrypto",
 	"results": [
 		{
 			"size": "100 KB",
 			"bytes": 100000,
 			"alg": "sha256-subtle",
-			"msPerHash": 0.04540935999999988,
-			"msPerHashMedian": 0.04641646000000037,
-			"mibPerSec": 2100.171234314363
+			"msPerHash": 0.061061700000001336,
+			"msPerHashMedian": 0.035075800000000754,
+			"mibPerSec": 1561.8207753898582
 		},
 		{
 			"size": "100 KB",
 			"bytes": 100000,
 			"alg": "sha256-noble",
-			"msPerHash": 0.6117848200000015,
-			"msPerHashMedian": 0.6209467400000017,
-			"mibPerSec": 155.88394566675382
+			"msPerHash": 0.9846674600000006,
+			"msPerHashMedian": 0.9636320799999999,
+			"mibPerSec": 96.85242532603336
 		},
 		{
 			"size": "100 KB",
 			"bytes": 100000,
 			"alg": "keccak-wasm",
-			"msPerHash": 0.29864438000000176,
-			"msPerHashMedian": 0.30131844,
-			"mibPerSec": 319.33442591695325
+			"msPerHash": 0.21167446000000154,
+			"msPerHashMedian": 0.19124964000000091,
+			"mibPerSec": 450.5382068324365
 		},
 		{
 			"size": "100 KB",
 			"bytes": 100000,
 			"alg": "keccak-jssha3",
-			"msPerHash": 1.7022358399999995,
-			"msPerHashMedian": 1.7321737199999985,
-			"mibPerSec": 56.0248053763367
+			"msPerHash": 1.085272940000002,
+			"msPerHashMedian": 1.0714637599999992,
+			"mibPerSec": 87.87414495069306
 		},
 		{
 			"size": "100 KB",
 			"bytes": 100000,
 			"alg": "keccak-noble",
-			"msPerHash": 2.8024569799999983,
-			"msPerHashMedian": 2.8311148400000024,
-			"mibPerSec": 34.02993598874979
+			"msPerHash": 1.674801140000004,
+			"msPerHashMedian": 1.6558480799999984,
+			"mibPerSec": 56.94254043833811
 		},
 		{
 			"size": "1 MiB",
 			"bytes": 1048576,
 			"alg": "sha256-subtle",
-			"msPerHash": 0.511103699999967,
-			"msPerHashMedian": 0.5157333999999537,
-			"mibPerSec": 1956.550109107143
+			"msPerHash": 0.47211339999998925,
+			"msPerHashMedian": 0.43956299999999826,
+			"mibPerSec": 2118.1351768452723
 		},
 		{
 			"size": "1 MiB",
 			"bytes": 1048576,
 			"alg": "sha256-noble",
-			"msPerHash": 6.153634999999985,
-			"msPerHashMedian": 6.2522226999999475,
-			"mibPerSec": 162.50557597257594
+			"msPerHash": 10.029465500000015,
+			"msPerHashMedian": 10.059811499999977,
+			"mibPerSec": 99.706210664965
 		},
 		{
 			"size": "1 MiB",
 			"bytes": 1048576,
 			"alg": "keccak-wasm",
-			"msPerHash": 3.0863020000000234,
-			"msPerHashMedian": 3.0998707000000194,
-			"mibPerSec": 324.0123617196219
+			"msPerHash": 2.0053691000000073,
+			"msPerHashMedian": 2.023324800000046,
+			"mibPerSec": 498.6613187567298
 		},
 		{
 			"size": "1 MiB",
 			"bytes": 1048576,
 			"alg": "keccak-jssha3",
-			"msPerHash": 17.76408580000002,
-			"msPerHashMedian": 18.076786700000003,
-			"mibPerSec": 56.293355664832404
+			"msPerHash": 10.97287339999998,
+			"msPerHashMedian": 12.232383100000016,
+			"mibPerSec": 91.13383190951622
 		},
 		{
 			"size": "1 MiB",
 			"bytes": 1048576,
 			"alg": "keccak-noble",
-			"msPerHash": 29.131588599999986,
-			"msPerHashMedian": 29.93798019999999,
-			"mibPerSec": 34.32699856265307
+			"msPerHash": 17.1856757,
+			"msPerHashMedian": 17.798311300000023,
+			"mibPerSec": 58.187994319013015
 		},
 		{
 			"size": "10 MiB",
 			"bytes": 10485760,
 			"alg": "sha256-subtle",
-			"msPerHash": 5.09409450000021,
-			"msPerHashMedian": 5.168590000001132,
-			"mibPerSec": 1963.0574187423472
+			"msPerHash": 4.231917500000236,
+			"msPerHashMedian": 4.4627409999998235,
+			"mibPerSec": 2362.9950253045913
 		},
 		{
 			"size": "10 MiB",
 			"bytes": 10485760,
 			"alg": "sha256-noble",
-			"msPerHash": 61.340965000000324,
-			"msPerHashMedian": 62.33642950000103,
-			"mibPerSec": 163.0231933912345
+			"msPerHash": 100.05318400000033,
+			"msPerHashMedian": 100.32789999999977,
+			"mibPerSec": 99.94684427034294
 		},
 		{
 			"size": "10 MiB",
 			"bytes": 10485760,
 			"alg": "keccak-wasm",
-			"msPerHash": 31.546689000000697,
-			"msPerHashMedian": 31.769340500000908,
-			"mibPerSec": 316.9904771939705
+			"msPerHash": 20.454866000000038,
+			"msPerHashMedian": 21.016912499999762,
+			"mibPerSec": 488.8812275768505
 		},
 		{
 			"size": "10 MiB",
 			"bytes": 10485760,
 			"alg": "keccak-jssha3",
-			"msPerHash": 178.6593854999992,
-			"msPerHashMedian": 179.49103449999984,
-			"mibPerSec": 55.97243028690505
+			"msPerHash": 108.50956899999983,
+			"msPerHashMedian": 109.04689899999948,
+			"mibPerSec": 92.15777089668484
 		},
 		{
 			"size": "10 MiB",
 			"bytes": 10485760,
 			"alg": "keccak-noble",
-			"msPerHash": 294.722213,
-			"msPerHashMedian": 298.5378819999996,
-			"mibPerSec": 33.93025553862817
+			"msPerHash": 165.7124684999999,
+			"msPerHashMedian": 166.39941999999928,
+			"mibPerSec": 60.34548933172164
 		}
 	],
 	"constants": [
 		{
 			"alg": "keccak-message",
-			"usPerOp": 8.64185999998881
+			"usPerOp": 4.844013999998424,
+			"usPerOpMedian": 4.895971999998437
 		},
 		{
 			"alg": "recover",
-			"usPerOp": 657.0311749999928
+			"usPerOp": 257.5399519999992,
+			"usPerOpMedian": 258.8286560000015
+		},
+		{
+			"alg": "ed25519-verify",
+			"usPerOp": 34.46772999999666,
+			"usPerOpMedian": 35.20774199999869
+		},
+		{
+			"alg": "ed25519-verify-noble",
+			"usPerOp": 219.0459660000015,
+			"usPerOpMedian": 220.93970799999806
 		}
 	]
 }

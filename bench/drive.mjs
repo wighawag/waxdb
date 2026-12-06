@@ -64,7 +64,14 @@ if (selftest['sha256-subtle'] !== selftest['sha256-noble']) {
 	console.error('sha256 implementations disagree:', selftest);
 	process.exit(1);
 }
+if (!selftest['ed25519-accepts'] || !selftest['ed25519-rejects']) {
+	console.error('ed25519 verification is not working:', selftest);
+	process.exit(1);
+}
 console.log(`selftest ok: keccak256("waxdb") = ${[...keccaks][0]}`);
+// `webcrypto` is what a deployed Worker runs. Anything else means the number
+// below is the JS fallback's and must not be quoted as the Worker's.
+console.log(`ed25519 backend in this workerd: ${selftest['ed25519-backend']}`);
 
 const results = [];
 
@@ -91,21 +98,43 @@ for (const [label, size] of SIZES) {
 	}
 }
 
-// the two constant costs, for context: keccak stays in the protocol for the
-// EIP-191 digest, and every authenticated read pays one recovery
+// The constant cost of a request: verifying one signature, whatever the
+// payload. Every write pays it once and so does every authenticated read.
+// `ed25519-verify` is what the protocol does (DECISIONS.md #21);
+// `keccak-message` plus `recover` is the secp256k1 and EIP-191 it replaced,
+// kept so the comparison stays reproducible.
+const CONSTANT_ALGS = [
+	'keccak-message',
+	'recover',
+	'ed25519-verify',
+	'ed25519-verify-noble',
+];
+/** the algs that return 1 per successful verification, so the sum is checkable */
+const VERIFIERS = new Set(['ed25519-verify', 'ed25519-verify-noble']);
 const constants = [];
 {
 	const size = 16;
-	const iters = 200;
-	for (const alg of ['none', 'keccak-message', 'recover']) {
-		await timeOnce(alg, size, iters);
+	const iters = 500;
+	for (const alg of ['none', ...CONSTANT_ALGS]) {
+		// several warm requests each: an elliptic-curve verify takes far longer
+		// to reach optimised code than a hash loop does
+		for (let i = 0; i < 5; i++) await timeOnce(alg, size, iters);
 	}
-	const overhead = await measure('none', size, iters, 9);
-	for (const alg of ['keccak-message', 'recover']) {
-		const total = await measure(alg, size, iters, 9);
+	for (const alg of VERIFIERS) {
+		const r = await fetch(`${BASE}/?alg=${alg}&size=${size}&iters=${iters}`);
+		const {acc} = await r.json();
+		if (acc !== iters) {
+			console.error(`${alg}: ${acc} of ${iters} signatures verified`);
+			process.exit(1);
+		}
+	}
+	const overhead = await measure('none', size, iters, 15);
+	for (const alg of CONSTANT_ALGS) {
+		const total = await measure(alg, size, iters, 15);
 		constants.push({
 			alg,
 			usPerOp: ((total.min - overhead.min) / iters) * 1000,
+			usPerOpMedian: ((total.median - overhead.median) / iters) * 1000,
 		});
 	}
 }
@@ -129,7 +158,10 @@ for (const r of results) {
 }
 console.log();
 for (const c of constants) {
-	console.log(`${pad(c.alg, 26)}${padl(c.usPerOp.toFixed(1), 10)} us`);
+	console.log(
+		`${pad(c.alg, 26)}${padl(c.usPerOp.toFixed(1), 10)} us` +
+			`${padl(`(median ${c.usPerOpMedian.toFixed(1)})`, 18)}`,
+	);
 }
 console.log();
 
@@ -138,7 +170,12 @@ fs_writeResults();
 function fs_writeResults() {
 	const out = new URL('./results.json', import.meta.url);
 	const body = JSON.stringify(
-		{measuredAt: new Date().toISOString(), results, constants},
+		{
+			measuredAt: new Date().toISOString(),
+			ed25519Backend: selftest['ed25519-backend'],
+			results,
+			constants,
+		},
 		null,
 		'\t',
 	);

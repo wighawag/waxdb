@@ -5,6 +5,10 @@
  * Worker, for each hash the protocol could have chosen. The answer decided
  * SPEC.md's `Data:` line (DECISIONS.md #17).
  *
+ * It also measures the one constant cost of a request, verifying a signature:
+ * the Ed25519 verification the protocol uses (DECISIONS.md #21), exactly as the
+ * server runs it, next to the secp256k1 recovery it replaced.
+ *
  * Two things shape the design:
  *
  *  - Payloads are generated once per isolate and cached, so a warm request pays
@@ -18,6 +22,16 @@
 import {keccak_256} from '@noble/hashes/sha3.js';
 import {sha256 as nobleSha256} from '@noble/hashes/sha2.js';
 import {secp256k1} from '@noble/curves/secp256k1';
+import {ed25519} from '@noble/curves/ed25519';
+// what the server imports, so `ed25519-verify` is the server's own code path
+import {ed25519Verify} from 'delegated-identity/ed25519';
+// Not part of the package's public surface, so reached by path. esbuild resolves
+// it to the same file the import above loads, which makes this the same module
+// instance: `cryptoBackend()` reports the backend `ed25519Verify` really uses.
+import {
+	cryptoBackend,
+	passesPreChecks,
+} from '../node_modules/delegated-identity/dist/esm/crypto.js';
 import jsSha3 from 'js-sha3';
 import keccakModule from 'keccak.wasm';
 
@@ -90,6 +104,24 @@ const MSG = new TextEncoder().encode(
 const PRIV = new Uint8Array(32).fill(7);
 let SIG = null;
 
+/**
+ * The same store message as waxdb signs it since decision 21: no prefix, no
+ * pre-hash, and an owner that is the Ed25519 public key itself. About 230
+ * bytes.
+ */
+const ED_PUB = ed25519.getPublicKey(PRIV);
+const ED_MSG = new TextEncoder().encode(
+	'waxdb store\n' +
+		'Namespace: some.app-namespace\n' +
+		`Owner: ed25519-${[...ED_PUB].map((b) => b.toString(16).padStart(2, '0')).join('')}\n` +
+		'Counter: 1756290000000\n' +
+		'Expected: any\n' +
+		'Data: 0x' +
+		'ab'.repeat(32),
+);
+/** signed once, so the loops below measure verification only */
+const ED_SIG = ed25519.sign(ED_MSG, PRIV);
+
 async function hashOnce(alg, bytes) {
 	switch (alg) {
 		case 'none':
@@ -111,7 +143,7 @@ async function hashOnce(alg, bytes) {
 			return wasmKeccak256(bytes)[0];
 		case 'keccak-message':
 			// the EIP-191 digest input: a few hundred bytes whatever the payload,
-			// which is why keccak stays in the protocol for free
+			// which is why it cost the protocol nothing while EIP-191 was in it
 			return keccak_256(MSG)[0];
 		case 'recover': {
 			// one whole verification: keccak of the message, one secp256k1 public
@@ -123,6 +155,21 @@ async function hashOnce(alg, bytes) {
 			const pub = SIG.recoverPublicKey(digest).toRawBytes(false);
 			return keccak_256(pub.subarray(1))[31];
 		}
+		case 'ed25519-verify':
+			// One whole verification as the server runs it: the JS pre-checks
+			// (S < L, A and R canonical and not of small order), a raw-key import,
+			// and the WebCrypto verify, which hashes the message itself. Returns 1
+			// only for a signature that verified, and drive.mjs checks the sum, so
+			// a run that measured failures cannot report a number.
+			return (await ed25519Verify(ED_SIG, ED_MSG, ED_PUB)) ? 1 : 0;
+		case 'ed25519-verify-noble':
+			// the fallback `delegated-identity` takes where WebCrypto has no
+			// Ed25519: the same pre-checks, then @noble/curves under RFC 8032's
+			// strict decoding. Not what a Worker runs, here for the comparison.
+			return passesPreChecks(ED_SIG, ED_PUB) &&
+				ed25519.verify(ED_SIG, ED_MSG, ED_PUB, {zip215: false})
+				? 1
+				: 0;
 		default:
 			throw new Error(`unknown alg ${alg}`);
 	}
@@ -146,6 +193,15 @@ export default {
 					new Uint8Array(await crypto.subtle.digest('SHA-256', v)),
 				),
 				'sha256-noble': hex(nobleSha256(v)),
+				// which backend `ed25519-verify` is about to measure, and proof
+				// that it tells a good signature from a bad one
+				'ed25519-backend': await cryptoBackend(),
+				'ed25519-accepts': await ed25519Verify(ED_SIG, ED_MSG, ED_PUB),
+				'ed25519-rejects': !(await ed25519Verify(
+					ED_SIG,
+					ED_MSG.subarray(1),
+					ED_PUB,
+				)),
 			});
 		}
 
